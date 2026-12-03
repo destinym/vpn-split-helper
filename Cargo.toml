@@ -1,0 +1,13 @@
+[package]
+name = "chnroute-gui"
+version = "0.2.0"
+edition = "2021"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
