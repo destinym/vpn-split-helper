@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>chnroute 分流助手</title>
+  <title>VPN 分流助手</title>
   <style>
     :root {
       --bg: #f3f4f8;
@@ -531,8 +531,10 @@
         </div>
         <div>
           <div class="hero-title">
-            <span>chnroute 分流助手</span>
+            <span>VPN 分流助手</span>
             <span id="statusPill" class="status-pill"><span class="pulse-dot"></span>检测中</span>
+            <span id="appVersion" style="font-size:11px; color:var(--muted); font-weight:400;"></span>
+            <button id="checkUpdateBtn" class="link-btn" style="font-size:11px;" onclick="checkForUpdates(false)">检查更新</button>
           </div>
           <div id="heroSub" class="hero-sub">正在读取本机路由与网络状态...</div>
         </div>
@@ -544,6 +546,7 @@
       </div>
     </section>
 
+    <div id="updateAlert" class="alert success"></div>
     <div id="mismatchAlert" class="alert warn"></div>
     <div id="toast" class="alert"></div>
 
@@ -575,6 +578,16 @@
         <div id="statRules" class="stat-value">--</div>
         <div id="statRulesTime" class="stat-sub">更新于 --</div>
       </div>
+    </section>
+
+    <!-- 切网自动切换后台守护 -->
+    <section class="card" style="padding:12px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span style="font-size:13px; font-weight:600;">切网自动切换（后台守护）</span>
+        <span id="daemonBadge" class="status-pill" style="font-size:11px; padding:2px 8px;">未开启</span>
+        <span id="daemonDesc" style="font-size:12px; color:var(--muted);">开启后切换 Wi-Fi / 热点或唤醒时自动免密更新路由</span>
+      </div>
+      <button id="daemonToggleBtn" class="btn-soft" style="white-space:nowrap;" onclick="toggleDaemon()">开启自动切换</button>
     </section>
 
     <!-- 分流验证与测速 -->
@@ -625,12 +638,29 @@
         </div>
 
         <div class="field" style="margin-top:12px;">
-          <label for="customRoutes">自定义直连域名 / IP / 网段（每行一条，开启时自动解析域名并写入 /32 直连，其余内网域名继续走零信任客户端）</label>
-          <textarea id="customRoutes" placeholder="例如：&#10;zta.hwwt2.com&#10;192.168.100.0/24"></textarea>
+          <label for="customRoutes">自定义直连域名 / IP / 网段（每行一条，开启时自动解析域名并写入 /32 直连）</label>
+          <textarea id="customRoutes" placeholder="例如：&#10;zta.hwwt2.com&#10;api.minimaxi.com&#10;192.168.100.0/24"></textarea>
+          <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px;">
+            <button class="btn-soft" onclick="saveCustom()">保存直连规则</button>
+          </div>
+        </div>
+
+        <div class="field" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div class="field">
+              <label for="corpIfaceInput">公司内网 VPN 网卡（自动识别，可手动覆盖）</label>
+              <input id="corpIfaceInput" type="text" placeholder="例如 utun9" />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <span style="font-size:12px; color:var(--muted); padding-bottom:8px;">优先级高于国内直连和外网 VPN，适合公网 IP 的公司内网服务</span>
+            </div>
+          </div>
+          <label for="corpRoutes">自定义走公司内网 VPN 的域名 / IP / 网段（每行一条）</label>
+          <textarea id="corpRoutes" placeholder="例如：&#10;code.hwwt2.com&#10;dawn.hwwt2.com&#10;172.31.0.0/16"></textarea>
           <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:12px; color:var(--muted);">修改网关或规则后，点击「重新写入路由」或重新开启分流即可生效</span>
+            <span style="font-size:12px; color:var(--muted);">修改网关或任意规则后，点击「重新写入路由」或重新开启分流即可生效</span>
             <div style="display:flex; gap:8px;">
-              <button class="btn-soft" onclick="saveCustom()">保存自定义规则</button>
+              <button class="btn-soft" onclick="saveCorp()">保存内网规则</button>
               <button class="btn-soft" onclick="forceReapply()">重新写入路由</button>
             </div>
           </div>
@@ -646,25 +676,74 @@
   </div>
 
   <script>
-    const pendingIpc = new Map();
-    let seq = 1;
     let lastStatus = null;
     let testTargets = [];
 
-    window.__onRustReply = function (id, data) {
-      const resolver = pendingIpc.get(id);
-      if (resolver) {
-        pendingIpc.delete(id);
-        resolver(data);
-      }
-    };
+    const tauriInvoke = (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args);
 
-    function invokeRust(action, payload = {}) {
-      return new Promise((resolve) => {
-        const id = String(seq++);
-        pendingIpc.set(id, resolve);
-        window.ipc.postMessage(JSON.stringify({ id, action, ...payload }));
+    async function invokeRust(action, payload = {}) {
+      const raw = await tauriInvoke("ipc_dispatch", {
+        body: JSON.stringify({ action, ...payload }),
       });
+      return JSON.parse(raw);
+    }
+
+    async function loadVersion() {
+      try {
+        const ver = await tauriInvoke("get_app_version");
+        document.getElementById("appVersion").textContent = `v${ver}`;
+      } catch (_) {}
+    }
+
+    async function checkForUpdates(silent = false) {
+      const btn = document.getElementById("checkUpdateBtn");
+      const banner = document.getElementById("updateAlert");
+      if (!silent) {
+        btn.disabled = true;
+        btn.textContent = "检查中...";
+      }
+      try {
+        const info = await tauriInvoke("check_update");
+        if (info.available && info.version) {
+          banner.className = "alert success show";
+          const notes = info.notes ? ` · ${info.notes.split("\n")[0]}` : "";
+          banner.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+              <span>发现新版本 <b>v${info.version}</b>（当前 v${info.current_version}）${notes}</span>
+              <button id="installUpdateBtn" class="btn-primary-sm" onclick="installAppUpdate()">立即升级并重启</button>
+            </div>
+          `;
+        } else if (!silent) {
+          showToast(`当前已是最新版本（v${info.current_version}）`, "success");
+        }
+      } catch (err) {
+        if (!silent) {
+          showToast(String(err), "warn");
+        }
+      } finally {
+        if (!silent) {
+          btn.disabled = false;
+          btn.textContent = "检查更新";
+        }
+      }
+    }
+
+    async function installAppUpdate() {
+      const btn = document.getElementById("installUpdateBtn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "正在下载安装...";
+      }
+      showToast("正在下载并验证更新包，完成后将自动重启应用...", "warn");
+      try {
+        await tauriInvoke("install_update");
+      } catch (err) {
+        showToast(String(err), "error");
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "立即升级并重启";
+        }
+      }
     }
 
     function showToast(msg, type = "success") {
@@ -673,10 +752,15 @@
       el.className = `alert show ${type}`;
     }
 
+    let isBusy = false;
+
     function setBusy(busy, label = "") {
+      isBusy = busy;
       document.getElementById("mainToggleBtn").disabled = busy;
       document.getElementById("updateBtn").disabled = busy;
       document.getElementById("refreshBtn").disabled = busy;
+      const dBtn = document.getElementById("daemonToggleBtn");
+      if (dBtn) dBtn.disabled = busy;
       if (busy && label) showToast(label, "warn");
     }
 
@@ -712,7 +796,12 @@
           opt.textContent = `${item.name} (${item.device}) · ${item.gateway}`;
           select.appendChild(opt);
         });
-        if (!gwInput.value) gwInput.value = s.detected_gateway;
+        // 未手动覆盖时，始终同步最新检测到的物理网关，避免切网后继续写入旧网关
+        if (!gwInput.dataset.manual || !gwInput.value) {
+          gwInput.value = s.detected_gateway;
+        }
+        const matched = s.interfaces.find((i) => i.gateway === gwInput.value);
+        if (matched) select.value = matched.gateway;
         document.getElementById("statGw").textContent = s.detected_gateway;
         document.getElementById("statIface").textContent = `${s.interfaces[0].name} (${s.interfaces[0].device}) · ${s.interfaces[0].ip || ""}`;
       } else {
@@ -726,34 +815,76 @@
 
       // 概览卡 2：VPN 状态
       const vpnDot = document.getElementById("statVpnDot");
+      const corpIfaces = (s.vpn && Array.isArray(s.vpn.corp_interfaces)) ? s.vpn.corp_interfaces : [];
       if (s.vpn && s.vpn.active) {
         vpnDot.style.color = "var(--purple)";
         vpnDot.textContent = "● 已连接";
         document.getElementById("statVpn").textContent = s.vpn.interfaces.join(", ");
-        document.getElementById("statVpnSub").textContent = "检测到活跃 VPN 隧道";
+        document.getElementById("statVpnSub").textContent = corpIfaces.length
+          ? `检测到活跃 VPN 隧道 · 内网 ${corpIfaces.join(", ")}`
+          : "检测到活跃 VPN 隧道";
       } else {
         vpnDot.style.color = "var(--muted)";
         vpnDot.textContent = "● 未连接";
         document.getElementById("statVpn").textContent = "未检测到";
-        document.getElementById("statVpnSub").textContent = "请先连接 ZoogVPN";
+        document.getElementById("statVpnSub").textContent = corpIfaces.length
+          ? `已检测内网 VPN：${corpIfaces.join(", ")}`
+          : "请先连接 ZoogVPN";
+      }
+
+      const corpIfaceInput = document.getElementById("corpIfaceInput");
+      if (!corpIfaceInput.dataset.dirty && corpIfaces.length > 0) {
+        corpIfaceInput.value = corpIfaces[0];
       }
 
       // 概览卡 3：规则库
       document.getElementById("statRules").textContent = s.chnroute_count > 0 ? `${s.chnroute_count.toLocaleString()} 条` : "未下载";
       document.getElementById("statRulesTime").textContent = s.chnroute_updated_at ? `更新于 ${s.chnroute_updated_at}` : "点击右上角更新";
 
+      // 后台守护状态
+      const daemonBadge = document.getElementById("daemonBadge");
+      const daemonBtn = document.getElementById("daemonToggleBtn");
+      const daemonDesc = document.getElementById("daemonDesc");
+      if (s.daemon_running) {
+        daemonBadge.className = "status-pill on";
+        daemonBadge.innerHTML = `<span class="pulse-dot"></span>守护运行中`;
+        daemonBtn.textContent = "停用自动切换";
+        daemonDesc.textContent = "切网 / 唤醒后将自动免密切换到新物理网关";
+      } else if (s.daemon_installed) {
+        daemonBadge.className = "status-pill";
+        daemonBadge.textContent = "已安装未运行";
+        daemonBtn.textContent = "重新启动守护";
+        daemonDesc.textContent = "点击重新注册并启动后台守护服务";
+      } else {
+        daemonBadge.className = "status-pill";
+        daemonBadge.textContent = "未开启";
+        daemonBtn.textContent = "开启自动切换";
+        daemonDesc.textContent = "开启后切换 Wi-Fi / 热点或唤醒时自动免密更新路由";
+      }
+
       // 网关变化提醒
       const mismatch = document.getElementById("mismatchAlert");
       if (s.gateway_mismatch) {
         mismatch.className = "alert warn show";
-        mismatch.textContent = `检测到本地网络已切换：已生效路由指向旧网关 ${s.active_gateway}，当前物理网关为 ${s.detected_gateway}。请在下方展开设置点击「重新写入路由」。`;
+        mismatch.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+            <span>检测到本地网络已切换：已生效路由指向旧网关 <b>${s.active_gateway}</b>，当前物理网关为 <b>${s.detected_gateway}</b>。</span>
+            <button class="btn-primary-sm" onclick="switchToDetectedGateway()">一键切换到 ${s.detected_gateway}</button>
+          </div>
+        `;
       } else {
         mismatch.className = "alert warn";
+        mismatch.textContent = "";
       }
 
       const customEl = document.getElementById("customRoutes");
       if (!customEl.dataset.dirty && Array.isArray(s.custom_routes)) {
         customEl.value = s.custom_routes.join("\n");
+      }
+
+      const corpEl = document.getElementById("corpRoutes");
+      if (!corpEl.dataset.dirty && Array.isArray(s.corp_routes)) {
+        corpEl.value = s.corp_routes.join("\n");
       }
 
       if (Array.isArray(s.test_targets)) {
@@ -802,11 +933,34 @@
 
     function onIfaceChange() {
       const val = document.getElementById("ifaceSelect").value;
-      if (val) document.getElementById("gatewayInput").value = val;
+      if (val) {
+        const gwInput = document.getElementById("gatewayInput");
+        gwInput.value = val;
+        gwInput.dataset.manual = "";
+      }
+    }
+
+    async function switchToDetectedGateway() {
+      await refreshStatus();
+      if (lastStatus && lastStatus.detected_gateway) {
+        const gwInput = document.getElementById("gatewayInput");
+        gwInput.value = lastStatus.detected_gateway;
+        gwInput.dataset.manual = "";
+        await enableSplit();
+      } else {
+        showToast("未检测到当前物理网卡网关，请检查 Wi-Fi / 有线网络连接", "error");
+      }
     }
 
     function getCustomRoutesArray() {
       return document.getElementById("customRoutes").value
+        .split(/\r?\n/)
+        .map(x => x.trim())
+        .filter(Boolean);
+    }
+
+    function getCorpRoutesArray() {
+      return document.getElementById("corpRoutes").value
         .split(/\r?\n/)
         .map(x => x.trim())
         .filter(Boolean);
@@ -830,13 +984,23 @@
     }
 
     async function enableSplit() {
-      const gateway = document.getElementById("gatewayInput").value.trim();
+      const gwInput = document.getElementById("gatewayInput");
+      // 若用户未手动填写自定义网关，先刷新一次最新物理网关，防止切网后仍使用旧值
+      if (!gwInput.dataset.manual) {
+        await refreshStatus();
+      }
+      const gateway = gwInput.value.trim();
       if (!gateway) {
         showToast("请先在下方设置中填写本地路由器网关 IP", "error");
         return;
       }
-      setBusy(true, "正在请求管理员权限并写入国内直连路由（约需 2~4 秒）...");
-      const data = await invokeRust("enable", { gateway, custom_routes: getCustomRoutesArray() });
+      setBusy(true, "正在请求管理员权限并写入分流路由...");
+      const data = await invokeRust("enable", {
+        gateway,
+        custom_routes: getCustomRoutesArray(),
+        corp_routes: getCorpRoutesArray(),
+        corp_interface: document.getElementById("corpIfaceInput").value.trim(),
+      });
       if (data.status) renderStatus(data.status);
       showToast(data.message, data.ok ? "success" : "error");
       setBusy(false);
@@ -848,6 +1012,23 @@
       if (data.status) renderStatus(data.status);
       showToast(data.message, data.ok ? "success" : "error");
       setBusy(false);
+    }
+
+    async function toggleDaemon() {
+      const running = lastStatus && lastStatus.daemon_running;
+      if (running) {
+        setBusy(true, "正在请求管理员权限并停用后台守护...");
+        const data = await invokeRust("uninstall_daemon");
+        if (data.status) renderStatus(data.status);
+        showToast(data.message, data.ok ? "success" : "error");
+        setBusy(false);
+      } else {
+        setBusy(true, "正在请求管理员权限并安装「切网自动切换」后台守护...");
+        const data = await invokeRust("install_daemon");
+        if (data.status) renderStatus(data.status);
+        showToast(data.message, data.ok ? "success" : "error");
+        setBusy(false);
+      }
     }
 
     async function updateList() {
@@ -864,6 +1045,15 @@
         document.getElementById("customRoutes").value = data.custom_routes.join("\n");
         document.getElementById("customRoutes").dataset.dirty = "";
         showToast(`已保存 ${data.custom_routes.length} 条自定义直连规则`, "success");
+      }
+    }
+
+    async function saveCorp() {
+      const data = await invokeRust("save_corp", { corp_routes: getCorpRoutesArray() });
+      if (data.ok) {
+        document.getElementById("corpRoutes").value = data.corp_routes.join("\n");
+        document.getElementById("corpRoutes").dataset.dirty = "";
+        showToast(`已保存 ${data.corp_routes.length} 条公司内网 VPN 规则`, "success");
       }
     }
 
@@ -944,11 +1134,25 @@
       btn.textContent = "一键批量检测";
     }
 
+    document.getElementById("gatewayInput").addEventListener("input", (e) => {
+      e.target.dataset.manual = e.target.value.trim() ? "1" : "";
+    });
     document.getElementById("customRoutes").addEventListener("input", (e) => {
       e.target.dataset.dirty = "1";
     });
+    document.getElementById("corpRoutes").addEventListener("input", (e) => {
+      e.target.dataset.dirty = "1";
+    });
+    document.getElementById("corpIfaceInput").addEventListener("input", (e) => {
+      e.target.dataset.dirty = "1";
+    });
 
+    loadVersion();
     refreshStatus();
+    setTimeout(() => checkForUpdates(true), 2500);
+    setInterval(() => {
+      if (!isBusy) refreshStatus();
+    }, 5000);
   </script>
 </body>
 </html>

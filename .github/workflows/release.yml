@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: '--target aarch64-apple-darwin'
+            rust_target: 'aarch64-apple-darwin'
+          - platform: macos-latest
+            args: '--target x86_64-apple-darwin'
+            rust_target: 'x86_64-apple-darwin'
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Sync version from git tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+
+          v = (os.environ.get("GITHUB_REF_NAME") or "").lstrip("v")
+          if not v:
+              raise SystemExit("Empty version from GITHUB_REF_NAME")
+          print("Syncing app version to", v)
+
+          with open("tauri.conf.json", "r", encoding="utf-8") as f:
+              conf = json.load(f)
+          conf["version"] = v
+          with open("tauri.conf.json", "w", encoding="utf-8") as f:
+              json.dump(conf, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+
+          with open("Cargo.toml", "r", encoding="utf-8") as f:
+              cargo = f.read()
+          updated, count = re.subn(
+              r'(^\[package\][\s\S]*?^version\s*=\s*")[^"]+(")',
+              rf'\g<1>{v}\g<2>',
+              cargo,
+              count=1,
+              flags=re.M,
+          )
+          if count != 1:
+              raise SystemExit("Failed to update version in Cargo.toml")
+          with open("Cargo.toml", "w", encoding="utf-8") as f:
+              f.write(updated)
+          PY
+
+      - name: Build and release Tauri app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          projectPath: .
+          tagName: v__VERSION__
+          releaseName: 'VPN 分流助手 v__VERSION__'
+          releaseBody: |
+            ### Downloads
+            - **macOS (Apple Silicon / M1-M4)**: `*_aarch64.dmg`
+            - **macOS (Intel)**: `*_x64.dmg`
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}

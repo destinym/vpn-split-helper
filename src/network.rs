@@ -1,11 +1,23 @@
+use crate::route_ctl;
 use std::collections::HashSet;
 use std::env;
+use std::ffi::CString;
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const DAEMON_LABEL: &str = "com.chnroute.gui.autoswitch";
+const DAEMON_PLIST_PATH: &str = "/Library/LaunchDaemons/com.chnroute.gui.autoswitch.plist";
+
+extern "C" {
+    fn chown(path: *const core::ffi::c_char, owner: u32, group: u32) -> i32;
+}
 
 const CHNROUTE_SOURCES: &[(&str, &str)] = &[
     (
@@ -27,6 +39,7 @@ pub struct AppPaths {
     pub chnroute_file: PathBuf,
     pub state_file: PathBuf,
     pub custom_file: PathBuf,
+    pub corp_file: PathBuf,
     pub targets_file: PathBuf,
 }
 
@@ -43,6 +56,10 @@ impl AppPaths {
     pub fn init() -> Self {
         let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
         let data_dir = PathBuf::from(home).join(".chnroute-gui");
+        Self::from_data_dir(data_dir)
+    }
+
+    pub fn from_data_dir(data_dir: PathBuf) -> Self {
         let _ = fs::create_dir_all(&data_dir);
         let chnroute_file = data_dir.join("chnroute.txt");
 
@@ -66,6 +83,7 @@ impl AppPaths {
             chnroute_file,
             state_file: data_dir.join("state.txt"),
             custom_file: data_dir.join("custom_routes.txt"),
+            corp_file: data_dir.join("corp_routes.txt"),
             targets_file: data_dir.join("test_targets.txt"),
             data_dir,
         }
@@ -83,6 +101,7 @@ struct PhysInterface {
 struct VpnStatus {
     active: bool,
     interfaces: Vec<String>,
+    corp_interfaces: Vec<String>,
     default_interface: String,
     default_gateway: String,
 }
@@ -344,6 +363,12 @@ pub fn save_custom_routes(paths: &AppPaths, routes: &[String]) -> Vec<String> {
     valid
 }
 
+pub fn save_corp_routes(paths: &AppPaths, routes: &[String]) -> Vec<String> {
+    let valid = parse_custom_entries(routes);
+    let _ = fs::write(&paths.corp_file, valid.join("\n"));
+    valid
+}
+
 fn clean_target(raw: &str) -> Option<String> {
     let mut s = raw.trim().to_string();
     if s.is_empty() {
@@ -397,6 +422,30 @@ pub fn save_test_targets(paths: &AppPaths, targets: &[String]) -> Vec<String> {
     valid
 }
 
+fn load_state_header(paths: &AppPaths) -> Option<(String, String, String)> {
+    let file = fs::File::open(&paths.state_file).ok()?;
+    let mut reader = BufReader::new(file);
+    let mut gateway = String::new();
+    let mut enabled_at = String::new();
+    let mut sample_cidr = String::new();
+    if reader.read_line(&mut gateway).ok()? == 0 {
+        return None;
+    }
+    if reader.read_line(&mut enabled_at).ok()? == 0 {
+        return None;
+    }
+    let _ = reader.read_line(&mut sample_cidr);
+    let gateway = gateway.trim().to_string();
+    if gateway.is_empty() {
+        return None;
+    }
+    Some((
+        gateway,
+        enabled_at.trim().to_string(),
+        sample_cidr.trim().to_string(),
+    ))
+}
+
 fn load_state(paths: &AppPaths) -> Option<SavedState> {
     let content = fs::read_to_string(&paths.state_file).ok()?;
     let mut lines = content.lines();
@@ -416,6 +465,18 @@ fn load_state(paths: &AppPaths) -> Option<SavedState> {
     })
 }
 
+fn fix_owner_like_dir(dir: &Path, file: &Path) {
+    let Ok(meta) = fs::metadata(dir) else {
+        return;
+    };
+    let Ok(c_path) = CString::new(file.as_os_str().as_bytes()) else {
+        return;
+    };
+    unsafe {
+        let _ = chown(c_path.as_ptr(), meta.uid(), meta.gid());
+    }
+}
+
 fn save_state(paths: &AppPaths, state: Option<&SavedState>) {
     match state {
         None => {
@@ -433,7 +494,9 @@ fn save_state(paths: &AppPaths, state: Option<&SavedState>) {
                 buf.push_str(r);
                 buf.push('\n');
             }
-            let _ = fs::write(&paths.state_file, buf);
+            if fs::write(&paths.state_file, buf).is_ok() {
+                fix_owner_like_dir(&paths.data_dir, &paths.state_file);
+            }
         }
     }
 }
@@ -523,8 +586,31 @@ fn get_physical_interfaces() -> Vec<PhysInterface> {
     result
 }
 
+fn is_tunnel_iface(iface: &str) -> bool {
+    iface.starts_with("utun")
+        || iface.starts_with("ppp")
+        || iface.starts_with("ipsec")
+        || iface.starts_with("tun")
+}
+
+fn is_private_route_dest(dest: &str) -> bool {
+    let base = dest.split('/').next().unwrap_or(dest);
+    if base == "10" || base.starts_with("10.") || base.starts_with("192.168") {
+        return true;
+    }
+    if let Some(rest) = base.strip_prefix("172.") {
+        if let Some(second) = rest.split('.').next().and_then(|s| s.parse::<u8>().ok()) {
+            if (16..=31).contains(&second) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn detect_vpn_status() -> VpnStatus {
     let mut vpn_ifaces = Vec::new();
+    let mut corp_candidates = Vec::new();
     let mut default_iface = String::new();
     let mut default_gw = String::new();
 
@@ -544,22 +630,30 @@ fn detect_vpn_status() -> VpnStatus {
                 default_gw = gw.to_string();
             }
             if matches!(dest, "default" | "0/1" | "128.0/1" | "0.0.0.0/1" | "128.0.0.0/1")
-                && (iface.starts_with("utun")
-                    || iface.starts_with("ppp")
-                    || iface.starts_with("ipsec")
-                    || iface.starts_with("tun"))
+                && is_tunnel_iface(iface)
             {
                 let s = iface.to_string();
                 if !vpn_ifaces.contains(&s) {
                     vpn_ifaces.push(s);
                 }
+            } else if is_tunnel_iface(iface) && is_private_route_dest(dest) {
+                let s = iface.to_string();
+                if !corp_candidates.contains(&s) {
+                    corp_candidates.push(s);
+                }
             }
         }
     }
 
+    let corp_interfaces: Vec<String> = corp_candidates
+        .into_iter()
+        .filter(|i| !vpn_ifaces.contains(i))
+        .collect();
+
     VpnStatus {
         active: !vpn_ifaces.is_empty(),
         interfaces: vpn_ifaces,
+        corp_interfaces,
         default_interface: default_iface,
         default_gateway: default_gw,
     }
@@ -588,20 +682,34 @@ fn check_route_active(sample_cidr: &str, expected_gw: &str) -> bool {
     false
 }
 
-fn run_admin_script(script_body: &str) -> Result<String, String> {
+fn shell_single_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn applescript_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn run_admin_route_batch(batch_body: &str) -> Result<String, String> {
+    let exe_path =
+        env::current_exe().map_err(|e| format!("无法获取当前可执行文件路径：{}", e))?;
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let tmp_path = env::temp_dir().join(format!("chnroute_rs_{}.sh", ts));
-    let full_script = format!("#!/bin/bash\n{}", script_body);
+    let tmp_path = env::temp_dir().join(format!("chnroute_rs_{}.batch", ts));
 
-    fs::write(&tmp_path, full_script).map_err(|e| format!("写入临时脚本失败：{}", e))?;
-    let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o700));
+    fs::write(&tmp_path, batch_body).map_err(|e| format!("写入路由批次文件失败：{}", e))?;
+    let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
 
+    let shell_cmd = format!(
+        "{} --apply-route-batch {}",
+        shell_single_quote(&exe_path.to_string_lossy()),
+        shell_single_quote(&tmp_path.to_string_lossy())
+    );
     let osa_cmd = format!(
-        "do shell script \"/bin/bash {}\" with administrator privileges",
-        tmp_path.display()
+        "do shell script \"{}\" with administrator privileges",
+        applescript_escape(&shell_cmd)
     );
     let output = Command::new("/usr/bin/osascript")
         .args(["-e", &osa_cmd])
@@ -635,6 +743,7 @@ pub fn build_status_json(paths: &AppPaths) -> String {
 
     let chnroutes = load_lines_file(&paths.chnroute_file);
     let custom_routes = load_custom_entries(&paths.custom_file);
+    let corp_routes = load_custom_entries(&paths.corp_file);
     let test_targets = load_test_targets(paths);
     let updated_at = format_file_mtime(&paths.chnroute_file);
 
@@ -643,6 +752,8 @@ pub fn build_status_json(paths: &AppPaths) -> String {
     let mut active_gateway = String::new();
     let mut active_count = 0usize;
     let mut enabled_at = String::new();
+
+    let (daemon_installed, daemon_running) = daemon_status();
 
     if let Some(st) = load_state(paths) {
         let sample = if st.sample_cidr.is_empty() {
@@ -658,6 +769,13 @@ pub fn build_status_json(paths: &AppPaths) -> String {
             if !detected_gw.is_empty() && detected_gw != st.gateway {
                 gateway_mismatch = true;
             }
+            active_gateway = st.gateway;
+            active_count = st.count;
+            enabled_at = st.enabled_at;
+        } else if daemon_running && !detected_gw.is_empty() {
+            // 后台守护运行中且切网/唤醒导致旧路由被系统清空时，保留 state.txt 等守护自动切到新网关
+            enabled = true;
+            gateway_mismatch = detected_gw != st.gateway;
             active_gateway = st.gateway;
             active_count = st.count;
             enabled_at = st.enabled_at;
@@ -680,7 +798,7 @@ pub fn build_status_json(paths: &AppPaths) -> String {
         .collect();
 
     format!(
-        "{{\"enabled\":{},\"gateway_mismatch\":{},\"active_gateway\":{},\"active_count\":{},\"enabled_at\":{},\"interfaces\":[{}],\"detected_gateway\":{},\"vpn\":{{\"active\":{},\"interfaces\":{},\"default_interface\":{},\"default_gateway\":{}}},\"chnroute_count\":{},\"chnroute_updated_at\":{},\"custom_routes\":{},\"test_targets\":{},\"data_dir\":{}}}",
+        "{{\"enabled\":{},\"gateway_mismatch\":{},\"active_gateway\":{},\"active_count\":{},\"enabled_at\":{},\"interfaces\":[{}],\"detected_gateway\":{},\"vpn\":{{\"active\":{},\"interfaces\":{},\"corp_interfaces\":{},\"default_interface\":{},\"default_gateway\":{}}},\"chnroute_count\":{},\"chnroute_updated_at\":{},\"custom_routes\":{},\"corp_routes\":{},\"test_targets\":{},\"daemon_installed\":{},\"daemon_running\":{},\"data_dir\":{}}}",
         enabled,
         gateway_mismatch,
         json_escape(&active_gateway),
@@ -690,12 +808,16 @@ pub fn build_status_json(paths: &AppPaths) -> String {
         json_escape(&detected_gw),
         vpn.active,
         json_string_array(&vpn.interfaces),
+        json_string_array(&vpn.corp_interfaces),
         json_escape(&vpn.default_interface),
         json_escape(&vpn.default_gateway),
         chnroutes.len(),
         json_escape(&updated_at),
         json_string_array(&custom_routes),
+        json_string_array(&corp_routes),
         json_string_array(&test_targets),
+        daemon_installed,
+        daemon_running,
         json_escape(&paths.data_dir.display().to_string())
     )
 }
@@ -704,12 +826,38 @@ pub fn enable_split(
     paths: &AppPaths,
     gateway: &str,
     custom_routes_opt: Option<Vec<String>>,
+    corp_routes_opt: Option<Vec<String>>,
+    corp_iface_opt: Option<String>,
 ) -> Result<String, String> {
     let gw_ip: Ipv4Addr = gateway
         .trim()
         .parse()
         .map_err(|_| format!("网关地址格式不正确：{}", gateway))?;
     let gw = gw_ip.to_string();
+
+    // 校验目标网关是否属于当前物理局域网，防止切网后误将旧网关写入 VPN 隧道
+    let phys_ifaces = get_physical_interfaces();
+    let is_detected_gw = phys_ifaces.iter().any(|i| i.gateway == gw);
+    if !is_detected_gw {
+        if let Ok(out) = Command::new("/sbin/route").args(["-n", "get", &gw]).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let gw_iface = text
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("interface:"))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            if gw_iface.is_empty() || is_tunnel_iface(&gw_iface) {
+                let hint = phys_ifaces
+                    .first()
+                    .map(|i| format!("（当前检测到的物理网关为 {}）", i.gateway))
+                    .unwrap_or_default();
+                return Err(format!(
+                    "网关 {} 不在当前本地物理网络中{}，请更新为当前物理网关后重试",
+                    gw, hint
+                ));
+            }
+        }
+    }
 
     let chnroutes = load_lines_file(&paths.chnroute_file);
     if chnroutes.is_empty() {
@@ -720,60 +868,100 @@ pub fn enable_split(
         Some(list) => save_custom_routes(paths, &list),
         None => load_custom_entries(&paths.custom_file),
     };
-    let (custom_cidrs, resolved_notes, failed_domains) = resolve_custom_entries_to_cidrs(&custom);
+    let (custom_cidrs, resolved_notes, mut failed_domains) =
+        resolve_custom_entries_to_cidrs(&custom);
 
-    let all_routes = parse_valid_cidrs(chnroutes.into_iter().chain(custom_cidrs));
-    if all_routes.is_empty() {
+    let corp_entries = match corp_routes_opt {
+        Some(list) => save_corp_routes(paths, &list),
+        None => load_custom_entries(&paths.corp_file),
+    };
+    let (corp_cidrs_raw, corp_notes, corp_failed) = resolve_custom_entries_to_cidrs(&corp_entries);
+    failed_domains.extend(corp_failed);
+    let corp_cidrs = parse_valid_cidrs(corp_cidrs_raw);
+
+    let corp_iface = corp_iface_opt
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| detect_vpn_status().corp_interfaces.into_iter().next())
+        .unwrap_or_default();
+
+    if !corp_cidrs.is_empty() && corp_iface.is_empty() {
+        return Err(
+            "配置了「走公司内网 VPN」规则，但未检测到公司内网 VPN 网卡（如 utun9），请先连接公司零信任客户端或在下方手动填写网卡名"
+                .to_string(),
+        );
+    }
+
+    let corp_set: HashSet<String> = corp_cidrs.iter().cloned().collect();
+    let direct_routes: Vec<String> = parse_valid_cidrs(chnroutes.into_iter().chain(custom_cidrs))
+        .into_iter()
+        .filter(|cidr| !corp_set.contains(cidr))
+        .collect();
+    if direct_routes.is_empty() && corp_cidrs.is_empty() {
         return Err("没有可写入的有效网段".to_string());
     }
 
-    let mut script = String::with_capacity(all_routes.len() * 110);
+    let mut batch = String::with_capacity((direct_routes.len() + corp_cidrs.len()) * 40);
     if let Some(old) = load_state(paths) {
         if old.gateway != gw {
             for cidr in &old.routes {
-                if let Some(host_ip) = cidr.strip_suffix("/32") {
-                    script.push_str(&format!(
-                        "/sbin/route -n delete -host {} >/dev/null 2>&1 || true\n",
-                        host_ip
-                    ));
-                } else {
-                    script.push_str(&format!(
-                        "/sbin/route -n delete -net {} >/dev/null 2>&1 || true\n",
-                        cidr
-                    ));
-                }
+                batch.push_str("del ");
+                batch.push_str(cidr);
+                batch.push('\n');
             }
         }
     }
 
-    for cidr in &all_routes {
-        if let Some(host_ip) = cidr.strip_suffix("/32") {
-            script.push_str(&format!(
-                "/sbin/route -n delete -host {} >/dev/null 2>&1 || true\n/sbin/route -n add -host {} {} >/dev/null 2>&1 || /sbin/route -n change -host {} {} >/dev/null 2>&1 || true\n",
-                host_ip, host_ip, gw, host_ip, gw
-            ));
-        } else {
-            script.push_str(&format!(
-                "/sbin/route -n add -net {} {} >/dev/null 2>&1 || /sbin/route -n change -net {} {} >/dev/null 2>&1 || true\n",
-                cidr, gw, cidr, gw
-            ));
-        }
+    for cidr in &direct_routes {
+        batch.push_str("add ");
+        batch.push_str(cidr);
+        batch.push(' ');
+        batch.push_str(&gw);
+        batch.push('\n');
+    }
+    for cidr in &corp_cidrs {
+        batch.push_str("add-if ");
+        batch.push_str(cidr);
+        batch.push(' ');
+        batch.push_str(&corp_iface);
+        batch.push('\n');
     }
 
-    run_admin_script(&script)?;
+    run_admin_route_batch(&batch)?;
+
+    let all_saved_routes = parse_valid_cidrs(
+        direct_routes
+            .iter()
+            .cloned()
+            .chain(corp_cidrs.iter().cloned()),
+    );
+    let sample_cidr = direct_routes
+        .first()
+        .cloned()
+        .unwrap_or_else(|| all_saved_routes[0].clone());
 
     let st = SavedState {
         gateway: gw.clone(),
-        count: all_routes.len(),
-        sample_cidr: all_routes[0].clone(),
+        count: direct_routes.len(),
+        sample_cidr,
         enabled_at: format_timestamp_now(),
-        routes: all_routes,
+        routes: all_saved_routes,
     };
     save_state(paths, Some(&st));
 
-    let mut msg = format!("已成功写入 {} 条直连路由（网关：{}）", st.count, gw);
+    let mut msg = format!("已成功写入 {} 条直连路由（网关：{}）", direct_routes.len(), gw);
+    if !corp_cidrs.is_empty() {
+        msg.push_str(&format!(
+            "，以及 {} 条公司内网 VPN 路由（网卡：{}）",
+            corp_cidrs.len(),
+            corp_iface
+        ));
+    }
     if !resolved_notes.is_empty() {
-        msg.push_str(&format!("；自定义域名直连：{}", resolved_notes.join("、")));
+        msg.push_str(&format!("；自定义直连：{}", resolved_notes.join("、")));
+    }
+    if !corp_notes.is_empty() {
+        msg.push_str(&format!("；公司内网 VPN：{}", corp_notes.join("、")));
     }
     if !failed_domains.is_empty() {
         msg.push_str(&format!("；以下域名暂未解析到 IPv4：{}", failed_domains.join("、")));
@@ -782,8 +970,9 @@ pub fn enable_split(
 }
 
 pub fn disable_split(paths: &AppPaths) -> Result<String, String> {
-    let routes = match load_state(paths) {
-        Some(st) => st.routes,
+    let saved_state = load_state(paths);
+    let routes = match &saved_state {
+        Some(st) => st.routes.clone(),
         None => {
             let chn = load_lines_file(&paths.chnroute_file);
             let custom = load_custom_entries(&paths.custom_file);
@@ -797,23 +986,21 @@ pub fn disable_split(paths: &AppPaths) -> Result<String, String> {
         return Ok("当前没有需要清理的路由".to_string());
     }
 
-    let mut script = String::with_capacity(routes.len() * 64);
+    let mut batch = String::with_capacity(routes.len() * 24);
     for cidr in &routes {
-        if let Some(host_ip) = cidr.strip_suffix("/32") {
-            script.push_str(&format!(
-                "/sbin/route -n delete -host {} >/dev/null 2>&1 || true\n",
-                host_ip
-            ));
-        } else {
-            script.push_str(&format!(
-                "/sbin/route -n delete -net {} >/dev/null 2>&1 || true\n",
-                cidr
-            ));
-        }
+        batch.push_str("del ");
+        batch.push_str(cidr);
+        batch.push('\n');
     }
 
-    run_admin_script(&script)?;
+    // 先移除 state.txt，防止后台守护在清理过程中误判为掉路由而回写；若授权取消/失败再恢复
     save_state(paths, None);
+    if let Err(err) = run_admin_route_batch(&batch) {
+        if let Some(st) = &saved_state {
+            save_state(paths, Some(st));
+        }
+        return Err(err);
+    }
     Ok(format!("已清理 {} 条分流路由，系统路由表已还原", routes.len()))
 }
 
@@ -890,10 +1077,10 @@ fn tcp_ping_ms(ip: &str, port: u16, timeout_ms: u64) -> Option<f64> {
 
 fn measure_latency(ip: &str, prefer_tcp: bool) -> Option<(f64, &'static str)> {
     if prefer_tcp {
-        if let Some(ms) = tcp_ping_ms(ip, 443, 1500) {
+        if let Some(ms) = tcp_ping_ms(ip, 443, 3000) {
             return Some((ms, "tcp"));
         }
-        if let Some(ms) = tcp_ping_ms(ip, 80, 1200) {
+        if let Some(ms) = tcp_ping_ms(ip, 80, 2000) {
             return Some((ms, "tcp"));
         }
         if let Some(ms) = icmp_ping_ms(ip) {
@@ -903,10 +1090,10 @@ fn measure_latency(ip: &str, prefer_tcp: bool) -> Option<(f64, &'static str)> {
         if let Some(ms) = icmp_ping_ms(ip) {
             return Some((ms, "icmp"));
         }
-        if let Some(ms) = tcp_ping_ms(ip, 443, 1500) {
+        if let Some(ms) = tcp_ping_ms(ip, 443, 3000) {
             return Some((ms, "tcp"));
         }
-        if let Some(ms) = tcp_ping_ms(ip, 80, 1200) {
+        if let Some(ms) = tcp_ping_ms(ip, 80, 2000) {
             return Some((ms, "tcp"));
         }
     }
@@ -996,14 +1183,12 @@ pub fn test_route_json(raw_target: &str) -> String {
         }
     }
 
-    let is_vpn = iface.starts_with("utun")
-        || iface.starts_with("ppp")
-        || iface.starts_with("ipsec")
-        || iface.starts_with("tun");
+    let is_vpn = is_tunnel_iface(&iface);
     let is_private = resolved_ip
         .parse::<Ipv4Addr>()
         .map(|ip| ip.is_private())
         .unwrap_or(false);
+    let is_corp_iface = is_vpn && detect_vpn_status().corp_interfaces.contains(&iface);
     let matched = if mask.is_empty() {
         dest
     } else {
@@ -1026,7 +1211,7 @@ pub fn test_route_json(raw_target: &str) -> String {
         None => "null".to_string(),
     };
 
-    let (mode, mode_label) = if is_vpn && is_private {
+    let (mode, mode_label) = if is_corp_iface || (is_vpn && is_private) {
         ("corp", "公司内网 VPN")
     } else if is_vpn {
         ("vpn", "走 VPN 隧道")
@@ -1046,4 +1231,294 @@ pub fn test_route_json(raw_target: &str) -> String {
         ping_ms_json,
         json_escape(&ping_label)
     )
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn run_admin_shell(shell_cmd: &str) -> Result<String, String> {
+    let osa_cmd = format!(
+        "do shell script \"{}\" with administrator privileges",
+        applescript_escape(shell_cmd)
+    );
+    let output = Command::new("/usr/bin/osascript")
+        .args(["-e", &osa_cmd])
+        .output();
+
+    match output {
+        Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
+        Ok(o) => {
+            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            if err.contains("User canceled") || err.contains("-128") {
+                Err("你取消了管理员密码授权".to_string())
+            } else if err.is_empty() {
+                Err("执行失败".to_string())
+            } else {
+                Err(err)
+            }
+        }
+        Err(e) => Err(format!("调用 osascript 失败：{}", e)),
+    }
+}
+
+pub fn daemon_status() -> (bool, bool) {
+    let installed = Path::new(DAEMON_PLIST_PATH).exists();
+    if !installed {
+        return (false, false);
+    }
+    let running = Command::new("/bin/launchctl")
+        .args(["print", &format!("system/{}", DAEMON_LABEL)])
+        .output()
+        .map(|o| {
+            o.status.success()
+                && String::from_utf8_lossy(&o.stdout).contains("state = running")
+        })
+        .unwrap_or(false);
+    (true, running)
+}
+
+pub fn install_daemon(paths: &AppPaths) -> Result<String, String> {
+    let exe_path =
+        env::current_exe().map_err(|e| format!("无法获取当前可执行文件路径：{}", e))?;
+    let data_dir_str = paths.data_dir.to_string_lossy().to_string();
+    let log_path = paths.data_dir.join("daemon.log");
+    let log_str = log_path.to_string_lossy().to_string();
+
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>{label}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{exe}</string>
+        <string>--daemon</string>
+        <string>--data-dir</string>
+        <string>{data_dir}</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>{log}</string>
+    <key>StandardErrorPath</key>
+    <string>{log}</string>
+</dict>
+</plist>
+"#,
+        label = DAEMON_LABEL,
+        exe = xml_escape(&exe_path.to_string_lossy()),
+        data_dir = xml_escape(&data_dir_str),
+        log = xml_escape(&log_str),
+    );
+
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_plist = env::temp_dir().join(format!("chnroute_daemon_{}.plist", ts));
+    fs::write(&tmp_plist, plist).map_err(|e| format!("写入临时 plist 失败：{}", e))?;
+
+    let cmd = format!(
+        "/bin/cp {tmp} {dst} && /usr/sbin/chown root:wheel {dst} && /bin/chmod 644 {dst} && (/bin/launchctl bootout system/{label} >/dev/null 2>&1 || true) && /bin/launchctl bootstrap system {dst} && (/bin/launchctl kickstart -k system/{label} >/dev/null 2>&1 || true)",
+        tmp = shell_single_quote(&tmp_plist.to_string_lossy()),
+        dst = shell_single_quote(DAEMON_PLIST_PATH),
+        label = DAEMON_LABEL,
+    );
+
+    let res = run_admin_shell(&cmd);
+    let _ = fs::remove_file(&tmp_plist);
+    res?;
+
+    Ok("已开启「切网自动切换」后台守护，后续切换 Wi-Fi / 热点时将自动免密更新路由".to_string())
+}
+
+pub fn uninstall_daemon() -> Result<String, String> {
+    let cmd = format!(
+        "(/bin/launchctl bootout system/{label} >/dev/null 2>&1 || true) && /bin/rm -f {dst}",
+        label = DAEMON_LABEL,
+        dst = shell_single_quote(DAEMON_PLIST_PATH),
+    );
+    run_admin_shell(&cmd)?;
+    Ok("已停用并卸载「切网自动切换」后台守护".to_string())
+}
+
+fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> Result<String, String> {
+    let chnroutes = load_lines_file(&paths.chnroute_file);
+    if chnroutes.is_empty() {
+        return Err("本地规则库为空".to_string());
+    }
+    let custom = load_custom_entries(&paths.custom_file);
+    let (custom_cidrs, _, _) = resolve_custom_entries_to_cidrs(&custom);
+
+    let corp_entries = load_custom_entries(&paths.corp_file);
+    let (corp_cidrs_raw, _, _) = resolve_custom_entries_to_cidrs(&corp_entries);
+    let corp_cidrs = parse_valid_cidrs(corp_cidrs_raw);
+    let corp_iface = detect_vpn_status()
+        .corp_interfaces
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+
+    let corp_set: HashSet<String> = corp_cidrs.iter().cloned().collect();
+    let direct_routes: Vec<String> = parse_valid_cidrs(chnroutes.into_iter().chain(custom_cidrs))
+        .into_iter()
+        .filter(|cidr| !corp_set.contains(cidr))
+        .collect();
+
+    let mut batch = String::with_capacity((old.routes.len() + direct_routes.len() + corp_cidrs.len()) * 32);
+    if old.gateway != gw {
+        for cidr in &old.routes {
+            batch.push_str("del ");
+            batch.push_str(cidr);
+            batch.push('\n');
+        }
+    }
+    for cidr in &direct_routes {
+        batch.push_str("add ");
+        batch.push_str(cidr);
+        batch.push(' ');
+        batch.push_str(gw);
+        batch.push('\n');
+    }
+    if !corp_iface.is_empty() {
+        for cidr in &corp_cidrs {
+            batch.push_str("add-if ");
+            batch.push_str(cidr);
+            batch.push(' ');
+            batch.push_str(&corp_iface);
+            batch.push('\n');
+        }
+    }
+
+    let summary = route_ctl::apply_route_batch_str(&batch)?;
+
+    let all_saved_routes = parse_valid_cidrs(
+        direct_routes
+            .iter()
+            .cloned()
+            .chain(corp_cidrs.iter().cloned()),
+    );
+    let sample_cidr = direct_routes
+        .first()
+        .cloned()
+        .unwrap_or_else(|| all_saved_routes[0].clone());
+
+    let st = SavedState {
+        gateway: gw.to_string(),
+        count: direct_routes.len(),
+        sample_cidr,
+        enabled_at: format_timestamp_now(),
+        routes: all_saved_routes,
+    };
+    save_state(paths, Some(&st));
+    Ok(summary)
+}
+
+pub fn run_autoswitch_daemon(paths: &AppPaths) -> ! {
+    let watcher = route_ctl::RouteWatcher::open().ok();
+    eprintln!(
+        "[{}] chnroute autoswitch daemon started (mode={}, data_dir={})",
+        format_timestamp_now(),
+        if watcher.is_some() {
+            "pf_route_event+30s_fallback"
+        } else {
+            "30s_poll_fallback"
+        },
+        paths.data_dir.display()
+    );
+    loop {
+        let woken_by_event = match &watcher {
+            Some(w) => w.wait_event(30_000),
+            None => {
+                thread::sleep(Duration::from_secs(30));
+                false
+            }
+        };
+
+        // 仅读 state.txt 前 3 行判断分流是否开启，未开启时零子进程开销
+        let Some((saved_gw, _enabled_at, saved_sample)) = load_state_header(paths) else {
+            continue;
+        };
+
+        if woken_by_event {
+            // 收到内核网络事件后先防抖 1.5s，并吸收同一批突发事件（DHCP/Wi-Fi 抖动）
+            thread::sleep(Duration::from_millis(1500));
+            if let Some(w) = &watcher {
+                w.drain();
+            }
+        }
+
+        let interfaces = get_physical_interfaces();
+        let Some(detected_gw) = interfaces.first().map(|i| i.gateway.clone()) else {
+            continue;
+        };
+        if detected_gw.is_empty() {
+            continue;
+        }
+
+        let gw_changed = detected_gw != saved_gw;
+        let sample = if saved_sample.is_empty() {
+            "1.0.1.0/24".to_string()
+        } else {
+            saved_sample
+        };
+        let route_missing = !gw_changed && !check_route_active(&sample, &saved_gw);
+
+        if !gw_changed && !route_missing {
+            continue;
+        }
+
+        // 若是由 30s 兜底触发，再防抖 1.5s 避免与正在切换的 DHCP 竞争
+        if !woken_by_event {
+            thread::sleep(Duration::from_millis(1500));
+        }
+        let Some(st_now) = load_state(paths) else {
+            continue;
+        };
+        let interfaces_now = get_physical_interfaces();
+        let Some(gw_now) = interfaces_now.first().map(|i| i.gateway.clone()) else {
+            continue;
+        };
+        if gw_now.is_empty() {
+            continue;
+        }
+
+        let reason = if gw_now != st_now.gateway {
+            format!("gateway {} -> {}", st_now.gateway, gw_now)
+        } else {
+            format!("routes flushed on {}, restoring", gw_now)
+        };
+        match apply_split_direct_as_root(paths, &st_now, &gw_now) {
+            Ok(summary) => {
+                eprintln!(
+                    "[{}] auto-switch ok ({}): {}",
+                    format_timestamp_now(),
+                    reason,
+                    summary
+                );
+            }
+            Err(err) => {
+                eprintln!(
+                    "[{}] auto-switch failed ({}): {}",
+                    format_timestamp_now(),
+                    reason,
+                    err
+                );
+            }
+        }
+
+        // 排空自身写路由产生的内核事件，防止二次自触发
+        if let Some(w) = &watcher {
+            w.drain();
+        }
+    }
 }

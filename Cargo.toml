@@ -1,11 +1,17 @@
 [package]
 name = "chnroute-gui"
-version = "0.2.0"
+version = "0.0.1"
 edition = "2021"
 
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
 [dependencies]
-tao = "0.38"
-wry = "0.58"
+tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [profile.release]
 opt-level = "z"

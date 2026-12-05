@@ -1,3 +1,4 @@
 /target/
+/gen/
 *.app/
 .DS_Store

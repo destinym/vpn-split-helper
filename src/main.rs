@@ -1,22 +1,31 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod network;
+mod route_ctl;
 
 use network::{
     build_status_json, disable_split, enable_split, extract_json_string,
-    extract_json_string_array, json_escape, json_string_array, save_custom_routes,
-    save_test_targets, test_route_json, update_chnroute_list, AppPaths,
+    extract_json_string_array, install_daemon, json_escape, json_string_array,
+    run_autoswitch_daemon, save_corp_routes, save_custom_routes, save_test_targets,
+    test_route_json, uninstall_daemon, update_chnroute_list, AppPaths,
 };
+use serde::Serialize;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use tao::dpi::LogicalSize;
-use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::WindowBuilder;
-use wry::WebViewBuilder;
+use tauri::State;
+use tauri_plugin_updater::UpdaterExt;
 
-const INDEX_HTML: &str = include_str!("index.html");
+struct AppState {
+    paths: Arc<AppPaths>,
+    op_lock: Arc<Mutex<()>>,
+}
 
-enum UserEvent {
-    IpcReply { id: String, payload_json: String },
+#[derive(Serialize)]
+struct UpdateInfo {
+    available: bool,
+    current_version: String,
+    version: Option<String>,
+    notes: Option<String>,
 }
 
 fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
@@ -26,9 +35,11 @@ fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
         "enable" => {
             let gw = extract_json_string(body, "gateway").unwrap_or_default();
             let custom = extract_json_string_array(body, "custom_routes");
+            let corp = extract_json_string_array(body, "corp_routes");
+            let corp_iface = extract_json_string(body, "corp_interface");
             let res = {
                 let _g = op_lock.lock().unwrap();
-                enable_split(paths, &gw, custom)
+                enable_split(paths, &gw, custom, corp, corp_iface)
             };
             let status = build_status_json(paths);
             let (ok, msg) = match res {
@@ -85,6 +96,14 @@ fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
                 json_string_array(&saved)
             )
         }
+        "save_corp" => {
+            let list = extract_json_string_array(body, "corp_routes").unwrap_or_default();
+            let saved = save_corp_routes(paths, &list);
+            format!(
+                "{{\"ok\":true,\"corp_routes\":{}}}",
+                json_string_array(&saved)
+            )
+        }
         "save_targets" => {
             let list = extract_json_string_array(body, "targets").unwrap_or_default();
             let saved = save_test_targets(paths, &list);
@@ -97,61 +116,152 @@ fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
             let target = extract_json_string(body, "target").unwrap_or_default();
             test_route_json(&target)
         }
+        "install_daemon" => {
+            let res = {
+                let _g = op_lock.lock().unwrap();
+                install_daemon(paths)
+            };
+            let status = build_status_json(paths);
+            let (ok, msg) = match res {
+                Ok(m) => (true, m),
+                Err(e) => (false, e),
+            };
+            format!(
+                "{{\"ok\":{},\"message\":{},\"status\":{}}}",
+                ok,
+                json_escape(&msg),
+                status
+            )
+        }
+        "uninstall_daemon" => {
+            let res = {
+                let _g = op_lock.lock().unwrap();
+                uninstall_daemon()
+            };
+            let status = build_status_json(paths);
+            let (ok, msg) = match res {
+                Ok(m) => (true, m),
+                Err(e) => (false, e),
+            };
+            format!(
+                "{{\"ok\":{},\"message\":{},\"status\":{}}}",
+                ok,
+                json_escape(&msg),
+                status
+            )
+        }
         _ => "{\"ok\":false,\"message\":\"未知指令\"}".to_string(),
     }
 }
 
-fn main() -> wry::Result<()> {
-    let paths = Arc::new(AppPaths::init());
-    let op_lock = Arc::new(Mutex::new(()));
+#[tauri::command]
+async fn ipc_dispatch(state: State<'_, AppState>, body: String) -> Result<String, String> {
+    let paths = Arc::clone(&state.paths);
+    let op_lock = Arc::clone(&state.op_lock);
+    tauri::async_runtime::spawn_blocking(move || dispatch_ipc(&paths, &op_lock, &body))
+        .await
+        .map_err(|e| format!("后台任务执行失败：{}", e))
+}
 
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    let proxy = event_loop.create_proxy();
+#[tauri::command]
+fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
 
-    let window = WindowBuilder::new()
-        .with_title("macOS chnroute 分流助手")
-        .with_inner_size(LogicalSize::new(800.0, 720.0))
-        .with_min_inner_size(LogicalSize::new(640.0, 560.0))
-        .build(&event_loop)
-        .expect("创建原生窗口失败");
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let updater = app
+        .updater()
+        .map_err(|e| format!("初始化更新器失败：{}", e))?;
+    match updater.check().await {
+        Ok(Some(update)) => Ok(UpdateInfo {
+            available: true,
+            current_version,
+            version: Some(update.version.clone()),
+            notes: update.body.clone(),
+        }),
+        Ok(None) => Ok(UpdateInfo {
+            available: false,
+            current_version,
+            version: None,
+            notes: None,
+        }),
+        Err(e) => Err(format!("检查更新失败：{}", e)),
+    }
+}
 
-    let paths_ipc = Arc::clone(&paths);
-    let lock_ipc = Arc::clone(&op_lock);
-    let proxy_ipc = proxy.clone();
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let updater = app
+        .updater()
+        .map_err(|e| format!("初始化更新器失败：{}", e))?;
+    let Some(update) = updater
+        .check()
+        .await
+        .map_err(|e| format!("检查更新失败：{}", e))?
+    else {
+        return Err("当前已是最新版本".to_string());
+    };
 
-    let webview = WebViewBuilder::new()
-        .with_html(INDEX_HTML)
-        .with_ipc_handler(move |req| {
-            let body = req.body().to_string();
-            let id = extract_json_string(&body, "id").unwrap_or_default();
-            let p = Arc::clone(&paths_ipc);
-            let l = Arc::clone(&lock_ipc);
-            let pr = proxy_ipc.clone();
-            thread::spawn(move || {
-                let payload_json = dispatch_ipc(&p, &l, &body);
-                let _ = pr.send_event(UserEvent::IpcReply { id, payload_json });
-            });
-        })
-        .build(&window)?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| format!("下载或安装更新失败：{}", e))?;
 
-    event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        match event {
-            Event::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                ..
-            } => {
-                *control_flow = ControlFlow::Exit;
+    app.restart();
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    if let Some(arg) = args.next() {
+        if arg == "--apply-route-batch" {
+            let Some(batch_file) = args.next() else {
+                eprintln!("缺少路由批次文件路径");
+                std::process::exit(2);
+            };
+            match route_ctl::apply_route_batch_file(Path::new(&batch_file)) {
+                Ok(summary) => {
+                    println!("{}", summary);
+                    std::process::exit(0);
+                }
+                Err(err) => {
+                    eprintln!("{}", err);
+                    std::process::exit(1);
+                }
             }
-            Event::UserEvent(UserEvent::IpcReply { id, payload_json }) => {
-                let js = format!(
-                    "window.__onRustReply && window.__onRustReply({}, {});",
-                    json_escape(&id),
-                    payload_json
-                );
-                let _ = webview.evaluate_script(&js);
+        } else if arg == "--daemon" {
+            let mut data_dir: Option<PathBuf> = None;
+            while let Some(flag) = args.next() {
+                if flag == "--data-dir" {
+                    if let Some(dir) = args.next() {
+                        data_dir = Some(PathBuf::from(dir));
+                    }
+                }
             }
-            _ => {}
+            let paths = match data_dir {
+                Some(dir) => AppPaths::from_data_dir(dir),
+                None => AppPaths::init(),
+            };
+            run_autoswitch_daemon(&paths);
         }
-    });
+    }
+
+    let state = AppState {
+        paths: Arc::new(AppPaths::init()),
+        op_lock: Arc::new(Mutex::new(())),
+    };
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            ipc_dispatch,
+            get_app_version,
+            check_update,
+            install_update
+        ])
+        .run(tauri::generate_context!())
+        .expect("启动 VPN 分流助手失败");
 }
