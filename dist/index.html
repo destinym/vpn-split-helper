@@ -876,7 +876,7 @@
         tip1: "开启/关闭时会弹出 macOS 原生管理员密码框授权（几百毫秒内完成写入）。",
         tip2: "使用 VPN 客户端时请关闭其 <b>Kill Switch（断网保护）</b>，避免防火墙拦截直连流量。",
         tip3: "直接关闭本窗口即可退出应用，<b>不会影响已经生效的分流路由</b>；重启 Mac 后路由表自动还原。",
-        updateAvailable: "发现新版本 <b>v{ver}</b>（当前 v{cur}）{notes}",
+        updateAvailable: "发现新版本 <b>v{ver}</b>（当前 v{cur}）",
         updateNow: "立即升级并重启",
         downloadingUpdate: "正在下载安装...",
         downloadingToast: "正在下载并验证更新包，完成后将自动重启应用...",
@@ -991,7 +991,7 @@
         tip1: "Enabling/disabling prompts for macOS admin authorization and completes within milliseconds.",
         tip2: "Disable your VPN client's <b>Kill Switch</b> so direct local traffic is not blocked.",
         tip3: "Closing this window quits the GUI <b>without removing active routes</b>; rebooting macOS restores defaults.",
-        updateAvailable: "New version <b>v{ver}</b> available (current v{cur}){notes}",
+        updateAvailable: "New version <b>v{ver}</b> available (current v{cur})",
         updateNow: "Update & Restart",
         downloadingUpdate: "Downloading...",
         downloadingToast: "Downloading and verifying update package; app will restart automatically...",
@@ -1212,10 +1212,9 @@
         const info = await tauriInvoke("check_update");
         if (info.available && info.version) {
           banner.className = "alert success show";
-          const notes = info.notes ? ` · ${info.notes.split("\n")[0]}` : "";
           banner.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-              <span>${t("updateAvailable", { ver: info.version, cur: info.current_version, notes })}</span>
+            <div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+              <span>${t("updateAvailable", { ver: info.version, cur: info.current_version })}</span>
               <button id="installUpdateBtn" class="btn-primary-sm" onclick="openAvailableUpdateModal()">${t("updateNow")}</button>
             </div>
           `;
@@ -1396,7 +1395,7 @@
       if (s.gateway_mismatch) {
         mismatch.className = "alert warn show";
         mismatch.innerHTML = `
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
             <span>${t("mismatchText", { old: s.active_gateway, cur: s.detected_gateway })}</span>
             <button class="btn-primary-sm" onclick="switchToDetectedGateway()">${t("mismatchBtn", { cur: s.detected_gateway })}</button>
           </div>
