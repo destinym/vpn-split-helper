@@ -812,10 +812,9 @@
       </details>
     </section>
 
-    <!-- 底部极简状态栏：左下角常驻版本与新版本胶囊提示 -->
+    <!-- 底部极简状态栏：左下角常驻更新入口，不展示版本号 -->
     <footer class="footer-bar">
       <div class="footer-left">
-        <span id="appVersion" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;"></span>
         <button id="checkUpdateBtn" class="link-btn" style="font-size:11.5px;" onclick="checkForUpdates(false)" data-i18n="checkUpdate">检查更新</button>
         <button id="updatePillBtn" class="update-pill" onclick="openAvailableUpdateModal()"></button>
       </div>
@@ -1134,10 +1133,11 @@
       return JSON.parse(raw);
     }
 
+    let currentAppVersion = "";
+
     async function loadVersion() {
       try {
-        const ver = await tauriInvoke("get_app_version");
-        document.getElementById("appVersion").textContent = `v${ver}`;
+        currentAppVersion = await tauriInvoke("get_app_version");
       } catch (_) {}
     }
 
@@ -1187,7 +1187,7 @@
           <button class="btn-soft" onclick="closeUpdateModal()">${t("updateClose")}</button>
         `;
       } else if (st.status === "up-to-date") {
-        const cur = (st.info && st.info.current_version) || document.getElementById("appVersion").textContent.replace(/^v/, "");
+        const cur = (st.info && st.info.current_version) || currentAppVersion;
         bodyEl.innerHTML = `<div style="padding:10px 0; color:var(--success); font-weight:500;">✓ ${t("updateUpToDateMsg", { cur })}</div>`;
         footerEl.innerHTML = `
           <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
