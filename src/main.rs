@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State, Wry};
 use tauri_plugin_updater::UpdaterExt;
 
 const RELEASES_URL: &str = "https://github.com/destinym/vpn-split-helper/releases/latest";
@@ -22,6 +22,7 @@ const RELEASES_URL: &str = "https://github.com/destinym/vpn-split-helper/release
 struct AppState {
     paths: Arc<AppPaths>,
     op_lock: Arc<Mutex<()>>,
+    update_menu_items: Mutex<Vec<MenuItem<Wry>>>,
 }
 
 #[derive(Serialize)]
@@ -214,6 +215,19 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_update_menu_badge(state: State<'_, AppState>, version: Option<String>) {
+    let label = match version {
+        Some(v) if !v.is_empty() => format!("● 发现新版本 v{} / Update to v{}…", v, v),
+        _ => "检查更新 / Check for Updates…".to_string(),
+    };
+    if let Ok(items) = state.update_menu_items.lock() {
+        for item in items.iter() {
+            let _ = item.set_text(&label);
+        }
+    }
+}
+
+#[tauri::command]
 async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     let updater = app
         .updater()
@@ -286,6 +300,7 @@ fn main() {
     let state = AppState {
         paths: Arc::new(AppPaths::init()),
         op_lock: Arc::new(Mutex::new(())),
+        update_menu_items: Mutex::new(Vec::new()),
     };
 
     tauri::Builder::default()
@@ -296,6 +311,11 @@ fn main() {
             let check_app = MenuItem::with_id(app, "check-update", "检查更新 / Check for Updates…", true, None::<&str>)?;
             let check_help = MenuItem::with_id(app, "check-update-help", "检查更新 / Check for Updates…", true, None::<&str>)?;
             let open_gh = MenuItem::with_id(app, "open-github", "GitHub Releases…", true, None::<&str>)?;
+
+            if let Ok(mut items) = app.state::<AppState>().update_menu_items.lock() {
+                items.push(check_app.clone());
+                items.push(check_help.clone());
+            }
 
             let app_submenu = Submenu::with_items(
                 app,
@@ -365,7 +385,8 @@ fn main() {
             get_app_version,
             check_update,
             install_update,
-            open_external_url
+            open_external_url,
+            set_update_menu_badge
         ])
         .run(tauri::generate_context!())
         .expect("启动 VPN 分流助手失败");
