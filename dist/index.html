@@ -531,18 +531,19 @@
         </div>
         <div>
           <div class="hero-title">
-            <span>VPN 分流助手</span>
-            <span id="statusPill" class="status-pill"><span class="pulse-dot"></span>检测中</span>
+            <span data-i18n="appTitle">VPN 分流助手</span>
+            <span id="statusPill" class="status-pill"><span class="pulse-dot"></span><span data-i18n="detecting">检测中</span></span>
             <span id="appVersion" style="font-size:11px; color:var(--muted); font-weight:400;"></span>
-            <button id="checkUpdateBtn" class="link-btn" style="font-size:11px;" onclick="checkForUpdates(false)">检查更新</button>
+            <button id="checkUpdateBtn" class="link-btn" style="font-size:11px;" onclick="checkForUpdates(false)" data-i18n="checkUpdate">检查更新</button>
+            <button id="langToggleBtn" class="link-btn" style="font-size:11px; border:1px solid var(--border); padding:1px 6px; border-radius:6px;" onclick="toggleLang()">EN</button>
           </div>
-          <div id="heroSub" class="hero-sub">正在读取本机路由与网络状态...</div>
+          <div id="heroSub" class="hero-sub" data-i18n="heroLoading">正在读取本机路由与网络状态...</div>
         </div>
       </div>
 
       <div class="hero-actions">
-        <button id="mainToggleBtn" class="btn-hero-on" onclick="toggleSplit()">开启分流</button>
-        <button id="refreshBtn" class="btn-hero-icon" title="刷新网络状态" onclick="refreshStatus()">↻</button>
+        <button id="mainToggleBtn" class="btn-hero-on" onclick="toggleSplit()" data-i18n="enableSplit">开启分流</button>
+        <button id="refreshBtn" class="btn-hero-icon" data-i18n-title="refreshTitle" title="刷新网络状态" onclick="refreshStatus()">↻</button>
       </div>
     </section>
 
@@ -554,53 +555,53 @@
     <section class="stats-grid">
       <div class="stat-card">
         <div class="stat-label">
-          <span>国内直连出口</span>
-          <span style="color:var(--success);">● 直连</span>
+          <span data-i18n="cardDirectTitle">国内直连出口</span>
+          <span style="color:var(--success);" data-i18n="cardDirectBadge">● 直连</span>
         </div>
-        <div id="statGw" class="stat-value">检测中...</div>
-        <div id="statIface" class="stat-sub">物理网卡</div>
+        <div id="statGw" class="stat-value" data-i18n="detectingDots">检测中...</div>
+        <div id="statIface" class="stat-sub" data-i18n="cardDirectSub">物理网卡</div>
       </div>
 
       <div class="stat-card">
         <div class="stat-label">
-          <span>VPN 隧道状态</span>
-          <span id="statVpnDot" style="color:var(--muted);">● 未连接</span>
+          <span data-i18n="cardVpnTitle">VPN 隧道状态</span>
+          <span id="statVpnDot" style="color:var(--muted);" data-i18n="vpnDisconnected">● 未连接</span>
         </div>
-        <div id="statVpn" class="stat-value">未检测到</div>
-        <div id="statVpnSub" class="stat-sub">海外流量走默认 VPN</div>
+        <div id="statVpn" class="stat-value" data-i18n="notDetected">未检测到</div>
+        <div id="statVpnSub" class="stat-sub" data-i18n="cardVpnSub">海外流量走默认 VPN</div>
       </div>
 
       <div class="stat-card">
         <div class="stat-label">
-          <span>国内 IP 规则库</span>
-          <button id="updateBtn" class="link-btn" onclick="updateList()">更新规则</button>
+          <span data-i18n="cardRulesTitle">国内 IP 规则库</span>
+          <button id="updateBtn" class="link-btn" onclick="updateList()" data-i18n="updateRules">更新规则</button>
         </div>
         <div id="statRules" class="stat-value">--</div>
-        <div id="statRulesTime" class="stat-sub">更新于 --</div>
+        <div id="statRulesTime" class="stat-sub">--</div>
       </div>
     </section>
 
     <!-- 切网自动切换后台守护 -->
     <section class="card" style="padding:12px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
       <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-        <span style="font-size:13px; font-weight:600;">切网自动切换（后台守护）</span>
-        <span id="daemonBadge" class="status-pill" style="font-size:11px; padding:2px 8px;">未开启</span>
-        <span id="daemonDesc" style="font-size:12px; color:var(--muted);">开启后切换 Wi-Fi / 热点或唤醒时自动免密更新路由</span>
+        <span style="font-size:13px; font-weight:600;" data-i18n="daemonTitle">切网自动切换（后台守护）</span>
+        <span id="daemonBadge" class="status-pill" style="font-size:11px; padding:2px 8px;" data-i18n="statusOff">未开启</span>
+        <span id="daemonDesc" style="font-size:12px; color:var(--muted);" data-i18n="daemonDescOff">开启后切换 Wi-Fi / 热点或唤醒时自动免密更新路由</span>
       </div>
-      <button id="daemonToggleBtn" class="btn-soft" style="white-space:nowrap;" onclick="toggleDaemon()">开启自动切换</button>
+      <button id="daemonToggleBtn" class="btn-soft" style="white-space:nowrap;" onclick="toggleDaemon()" data-i18n="daemonBtnEnable">开启自动切换</button>
     </section>
 
     <!-- 分流验证与测速 -->
     <section class="card">
       <div class="card-header">
-        <h2>分流效果验证 &amp; Ping 测速</h2>
-        <button id="batchBtn" class="btn-primary-sm" onclick="runBatchTest()">一键批量检测</button>
+        <h2 data-i18n="verifyTitle">分流效果验证 &amp; Ping 测速</h2>
+        <button id="batchBtn" class="btn-primary-sm" onclick="runBatchTest()" data-i18n="batchTest">一键批量检测</button>
       </div>
 
       <div class="test-bar">
-        <input id="testInput" type="text" placeholder="输入任意域名或 IP（如 baidu.com / google.com / 公司内网域名）" onkeydown="if(event.key==='Enter') testRoute()" />
-        <button id="testBtn" class="btn-soft" style="white-space:nowrap;" onclick="testRoute()">查询</button>
-        <button id="addTargetBtn" class="btn-soft" style="white-space:nowrap;" title="添加到下方检测列表" onclick="addTestTarget()">+ 添加</button>
+        <input id="testInput" type="text" data-i18n-placeholder="testPlaceholder" placeholder="输入任意域名或 IP（如 baidu.com / google.com / 内网域名）" onkeydown="if(event.key==='Enter') testRoute()" />
+        <button id="testBtn" class="btn-soft" style="white-space:nowrap;" onclick="testRoute()" data-i18n="query">查询</button>
+        <button id="addTargetBtn" class="btn-soft" style="white-space:nowrap;" data-i18n-title="addTargetTitle" title="添加到下方检测列表" onclick="addTestTarget()" data-i18n="addTarget">+ 添加</button>
       </div>
 
       <div id="chipsContainer" class="chips"></div>
@@ -610,11 +611,11 @@
       <table id="batchTable" class="batch-table">
         <thead>
           <tr>
-            <th>目标站点</th>
-            <th>解析 IP</th>
-            <th>分流去向</th>
-            <th>出口网卡</th>
-            <th>Ping 延迟</th>
+            <th data-i18n="thTarget">目标站点</th>
+            <th data-i18n="thIp">解析 IP</th>
+            <th data-i18n="thRoute">分流去向</th>
+            <th data-i18n="thIface">出口网卡</th>
+            <th data-i18n="thPing">Ping 延迟</th>
           </tr>
         </thead>
         <tbody id="batchBody"></tbody>
@@ -624,58 +625,322 @@
     <!-- 网关与自定义网段折叠设置 -->
     <section class="card">
       <details>
-        <summary>网关设置、自定义直连域名 / 网段与使用说明</summary>
+        <summary data-i18n="settingsSummary">网关设置、自定义直连域名 / 网段与使用说明</summary>
 
         <div class="grid-2">
           <div class="field">
-            <label for="ifaceSelect">本地物理网卡（自动识别）</label>
+            <label for="ifaceSelect" data-i18n="labelPhysIface">本地物理网卡（自动识别）</label>
             <select id="ifaceSelect" onchange="onIfaceChange()"></select>
           </div>
           <div class="field">
-            <label for="gatewayInput">本地路由器网关 IP（可手动覆盖）</label>
-            <input id="gatewayInput" type="text" placeholder="例如 192.168.1.1" />
+            <label for="gatewayInput" data-i18n="labelGateway">本地路由器网关 IP（可手动覆盖）</label>
+            <input id="gatewayInput" type="text" data-i18n-placeholder="gatewayPlaceholder" placeholder="例如 192.168.1.1" />
           </div>
         </div>
 
         <div class="field" style="margin-top:12px;">
-          <label for="customRoutes">自定义直连域名 / IP / 网段（每行一条，开启时自动解析域名并写入 /32 直连）</label>
-          <textarea id="customRoutes" placeholder="例如：&#10;zta.hwwt2.com&#10;api.minimaxi.com&#10;192.168.100.0/24"></textarea>
+          <label for="customRoutes" data-i18n="labelCustomRoutes">自定义直连域名 / IP / 网段（每行一条，开启时自动解析域名并写入 /32 直连）</label>
+          <textarea id="customRoutes" data-i18n-placeholder="customPlaceholder" placeholder="例如：&#10;api.example.com&#10;192.168.100.0/24"></textarea>
           <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px;">
-            <button class="btn-soft" onclick="saveCustom()">保存直连规则</button>
+            <button class="btn-soft" onclick="saveCustom()" data-i18n="saveDirect">保存直连规则</button>
           </div>
         </div>
 
         <div class="field" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
           <div class="grid-2" style="margin-bottom:8px;">
             <div class="field">
-              <label for="corpIfaceInput">公司内网 VPN 网卡（自动识别，可手动覆盖）</label>
-              <input id="corpIfaceInput" type="text" placeholder="例如 utun9" />
+              <label for="corpIfaceInput" data-i18n="labelCorpIface">公司内网 VPN 网卡（自动识别，可手动覆盖）</label>
+              <input id="corpIfaceInput" type="text" data-i18n-placeholder="corpIfacePlaceholder" placeholder="例如 utun9" />
             </div>
             <div class="field" style="justify-content:flex-end;">
-              <span style="font-size:12px; color:var(--muted); padding-bottom:8px;">优先级高于国内直连和外网 VPN，适合公网 IP 的公司内网服务</span>
+              <span style="font-size:12px; color:var(--muted); padding-bottom:8px;" data-i18n="corpPriorityHint">优先级高于国内直连和外网 VPN，适合公网 IP 的公司内网服务</span>
             </div>
           </div>
-          <label for="corpRoutes">自定义走公司内网 VPN 的域名 / IP / 网段（每行一条）</label>
-          <textarea id="corpRoutes" placeholder="例如：&#10;code.hwwt2.com&#10;dawn.hwwt2.com&#10;172.31.0.0/16"></textarea>
+          <label for="corpRoutes" data-i18n="labelCorpRoutes">自定义走公司内网 VPN 的域名 / IP / 网段（每行一条）</label>
+          <textarea id="corpRoutes" data-i18n-placeholder="corpPlaceholder" placeholder="例如：&#10;git.corp.example&#10;app.corp.example&#10;172.31.0.0/16"></textarea>
           <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:12px; color:var(--muted);">修改网关或任意规则后，点击「重新写入路由」或重新开启分流即可生效</span>
+            <span style="font-size:12px; color:var(--muted);" data-i18n="reapplyHint">修改网关或任意规则后，点击「重新写入路由」或重新开启分流即可生效</span>
             <div style="display:flex; gap:8px;">
-              <button class="btn-soft" onclick="saveCorp()">保存内网规则</button>
-              <button class="btn-soft" onclick="forceReapply()">重新写入路由</button>
+              <button class="btn-soft" onclick="saveCorp()" data-i18n="saveCorp">保存内网规则</button>
+              <button class="btn-soft" onclick="forceReapply()" data-i18n="reapplyRoutes">重新写入路由</button>
             </div>
           </div>
         </div>
 
         <ul class="tips">
-          <li>开启/关闭时会弹出 macOS 原生管理员密码框授权（约需 2~4 秒）。</li>
-          <li>使用 ZoogVPN 时请关闭其 <b>Kill Switch（断网保护）</b>，避免防火墙拦截直连流量。</li>
-          <li>直接关闭本窗口即可退出应用，<b>不会影响已经生效的分流路由</b>；重启 Mac 后路由表自动还原。</li>
+          <li data-i18n="tip1">开启/关闭时会弹出 macOS 原生管理员密码框授权（几百毫秒内完成写入）。</li>
+          <li data-i18n-html="tip2">使用 VPN 客户端时请关闭其 <b>Kill Switch（断网保护）</b>，避免防火墙拦截直连流量。</li>
+          <li data-i18n-html="tip3">直接关闭本窗口即可退出应用，<b>不会影响已经生效的分流路由</b>；重启 Mac 后路由表自动还原。</li>
         </ul>
       </details>
     </section>
   </div>
 
   <script>
+    const I18N = {
+      zh: {
+        appTitle: "VPN 分流助手",
+        detecting: "检测中",
+        detectingDots: "检测中...",
+        checkUpdate: "检查更新",
+        checking: "检查中...",
+        heroLoading: "正在读取本机路由与网络状态...",
+        enableSplit: "开启分流",
+        enableSplitLong: "开启国内分流",
+        disableSplit: "关闭并还原",
+        running: "运行中",
+        statusOff: "未开启",
+        heroRunning: "已接管 {count} 条国内直连路由 · 出口网关 {gw} · 开启于 {at}",
+        heroIdle: "当前未写入国内直连路由，点击右侧按钮一键开启分流",
+        refreshTitle: "刷新网络状态",
+        cardDirectTitle: "国内直连出口",
+        cardDirectBadge: "● 直连",
+        cardDirectSub: "物理网卡",
+        cardVpnTitle: "VPN 隧道状态",
+        vpnConnected: "● 已连接",
+        vpnDisconnected: "● 未连接",
+        notDetected: "未检测到",
+        cardVpnSub: "海外流量走默认 VPN",
+        vpnActiveSub: "检测到活跃 VPN 隧道",
+        vpnActiveCorpSub: "检测到活跃 VPN 隧道 · 内网 {corp}",
+        vpnOnlyCorpSub: "已检测内网 VPN：{corp}",
+        vpnPromptSub: "请先连接 VPN 客户端",
+        noPhysIfaceOpt: "未自动检测到物理网卡",
+        manualGwHint: "请在下方手动填写网关",
+        cardRulesTitle: "国内 IP 规则库",
+        updateRules: "更新规则",
+        rulesCount: "{count} 条",
+        notDownloaded: "未下载",
+        updatedAt: "更新于 {at}",
+        clickUpdateHint: "点击右上角更新",
+        daemonTitle: "切网自动切换（后台守护）",
+        daemonRunning: "守护运行中",
+        daemonInstalledOff: "已安装未运行",
+        daemonBtnEnable: "开启自动切换",
+        daemonBtnDisable: "停用自动切换",
+        daemonBtnRestart: "重新启动守护",
+        daemonDescOn: "切网 / 唤醒后将自动免密切换到新物理网关",
+        daemonDescInstalledOff: "点击重新注册并启动后台守护服务",
+        daemonDescOff: "开启后切换 Wi-Fi / 热点或唤醒时自动免密更新路由",
+        mismatchText: "检测到本地网络已切换：已生效路由指向旧网关 <b>{old}</b>，当前物理网关为 <b>{cur}</b>。",
+        mismatchBtn: "一键切换到 {cur}",
+        verifyTitle: "分流效果验证 & Ping 测速",
+        batchTest: "一键批量检测",
+        testing: "检测中...",
+        pinging: "测速中...",
+        testPlaceholder: "输入任意域名或 IP（如 baidu.com / google.com / 内网域名）",
+        query: "查询",
+        addTarget: "+ 添加",
+        addTargetTitle: "添加到下方检测列表",
+        thTarget: "目标站点",
+        thIp: "解析 IP",
+        thRoute: "分流去向",
+        thIface: "出口网卡",
+        thPing: "Ping 延迟",
+        noTargets: "暂无快捷检测网址，可在上方输入域名后点击「+ 添加」",
+        remove: "移除",
+        enterTargetWarn: "请先在输入框填写要添加的域名或 IP",
+        addedTargets: "已添加到检测列表（当前共 {count} 个网址）",
+        emptyTargetsWarn: "检测列表为空，请先输入域名并点击「+ 添加」",
+        settingsSummary: "网关设置、自定义直连域名 / 网段与使用说明",
+        labelPhysIface: "本地物理网卡（自动识别）",
+        labelGateway: "本地路由器网关 IP（可手动覆盖）",
+        gatewayPlaceholder: "例如 192.168.1.1",
+        labelCustomRoutes: "自定义直连域名 / IP / 网段（每行一条，开启时自动解析域名并写入 /32 直连）",
+        customPlaceholder: "例如：\napi.example.com\n192.168.100.0/24",
+        saveDirect: "保存直连规则",
+        labelCorpIface: "公司内网 VPN 网卡（自动识别，可手动覆盖）",
+        corpIfacePlaceholder: "例如 utun9",
+        corpPriorityHint: "优先级高于国内直连和外网 VPN，适合公网 IP 的公司内网服务",
+        labelCorpRoutes: "自定义走公司内网 VPN 的域名 / IP / 网段（每行一条）",
+        corpPlaceholder: "例如：\ngit.corp.example\napp.corp.example\n172.31.0.0/16",
+        reapplyHint: "修改网关或任意规则后，点击「重新写入路由」或重新开启分流即可生效",
+        saveCorp: "保存内网规则",
+        reapplyRoutes: "重新写入路由",
+        tip1: "开启/关闭时会弹出 macOS 原生管理员密码框授权（几百毫秒内完成写入）。",
+        tip2: "使用 VPN 客户端时请关闭其 <b>Kill Switch（断网保护）</b>，避免防火墙拦截直连流量。",
+        tip3: "直接关闭本窗口即可退出应用，<b>不会影响已经生效的分流路由</b>；重启 Mac 后路由表自动还原。",
+        updateAvailable: "发现新版本 <b>v{ver}</b>（当前 v{cur}）{notes}",
+        updateNow: "立即升级并重启",
+        downloadingUpdate: "正在下载安装...",
+        downloadingToast: "正在下载并验证更新包，完成后将自动重启应用...",
+        alreadyLatest: "当前已是最新版本（v{cur}）",
+        noGwErr: "请先在下方设置中填写本地路由器网关 IP",
+        noDetectedGwErr: "未检测到当前物理网卡网关，请检查 Wi-Fi / 有线网络连接",
+        busyEnable: "正在请求管理员权限并写入分流路由...",
+        busyDisable: "正在请求管理员权限并还原系统路由表...",
+        busyDaemonOff: "正在请求管理员权限并停用后台守护...",
+        busyDaemonOn: "正在请求管理员权限并安装「切网自动切换」后台守护...",
+        busyUpdateList: "正在在线下载最新国内 IP 规则库...",
+        savedCustom: "已保存 {count} 条自定义直连规则",
+        savedCorp: "已保存 {count} 条公司内网 VPN 规则",
+        testingTarget: "正在检测 {target} 的路由去向与 Ping 延迟...",
+        outIface: "出口网卡",
+        nextHop: "下一跳网关",
+        matchedRoute: "命中路由",
+        directIface: "(直连接口)",
+        timeout: "超时 / 不可达",
+        modeDirect: "本地宽带直连",
+        modeVpn: "走 VPN 隧道",
+        modeCorp: "公司内网 VPN",
+      },
+      en: {
+        appTitle: "VPN Split Helper",
+        detecting: "Detecting",
+        detectingDots: "Detecting...",
+        checkUpdate: "Check Updates",
+        checking: "Checking...",
+        heroLoading: "Reading local routes and network status...",
+        enableSplit: "Enable Split",
+        enableSplitLong: "Enable Split Routing",
+        disableSplit: "Disable & Restore",
+        running: "Active",
+        statusOff: "Inactive",
+        heroRunning: "Managing {count} direct routes · Gateway {gw} · Since {at}",
+        heroIdle: "Split routing is off. Click the button on the right to enable.",
+        refreshTitle: "Refresh network status",
+        cardDirectTitle: "Direct Gateway",
+        cardDirectBadge: "● Direct",
+        cardDirectSub: "Physical Interface",
+        cardVpnTitle: "VPN Tunnel",
+        vpnConnected: "● Connected",
+        vpnDisconnected: "● Disconnected",
+        notDetected: "Not detected",
+        cardVpnSub: "Default traffic via VPN",
+        vpnActiveSub: "Active VPN tunnel detected",
+        vpnActiveCorpSub: "Active VPN · Corp {corp}",
+        vpnOnlyCorpSub: "Corp VPN detected: {corp}",
+        vpnPromptSub: "Connect your VPN client first",
+        noPhysIfaceOpt: "No physical interface detected",
+        manualGwHint: "Enter gateway manually below",
+        cardRulesTitle: "China IP Rules",
+        updateRules: "Update",
+        rulesCount: "{count} rules",
+        notDownloaded: "Not downloaded",
+        updatedAt: "Updated {at}",
+        clickUpdateHint: "Click Update above",
+        daemonTitle: "Auto-Switch on Network Change (Daemon)",
+        daemonRunning: "Running",
+        daemonInstalledOff: "Installed (Stopped)",
+        daemonBtnEnable: "Enable Auto-Switch",
+        daemonBtnDisable: "Disable Auto-Switch",
+        daemonBtnRestart: "Restart Daemon",
+        daemonDescOn: "Automatically switches routes on Wi-Fi change or wake (no password prompt)",
+        daemonDescInstalledOff: "Click to re-register and start the background daemon",
+        daemonDescOff: "Auto-update routes without password when switching Wi-Fi / hotspot or waking",
+        mismatchText: "Network changed: active routes point to old gateway <b>{old}</b>, current physical gateway is <b>{cur}</b>.",
+        mismatchBtn: "Switch to {cur}",
+        verifyTitle: "Route Verification & Ping Test",
+        batchTest: "Run Batch Test",
+        testing: "Testing...",
+        pinging: "Pinging...",
+        testPlaceholder: "Enter domain or IP (e.g. baidu.com / google.com / internal host)",
+        query: "Query",
+        addTarget: "+ Add",
+        addTargetTitle: "Add to quick test list",
+        thTarget: "Target",
+        thIp: "Resolved IP",
+        thRoute: "Route Mode",
+        thIface: "Interface",
+        thPing: "Latency",
+        noTargets: "No quick test targets yet. Enter a domain above and click \"+ Add\".",
+        remove: "Remove",
+        enterTargetWarn: "Please enter a domain or IP first",
+        addedTargets: "Added to test list ({count} targets total)",
+        emptyTargetsWarn: "Test list is empty. Add a domain first.",
+        settingsSummary: "Gateway Settings, Custom Direct / Corp VPN Rules & Notes",
+        labelPhysIface: "Physical Interface (Auto-detected)",
+        labelGateway: "Local Router Gateway IP (Optional override)",
+        gatewayPlaceholder: "e.g. 192.168.1.1",
+        labelCustomRoutes: "Custom Direct Domains / IPs / CIDRs (one per line; domains resolve to /32 direct routes)",
+        customPlaceholder: "e.g.\napi.example.com\n192.168.100.0/24",
+        saveDirect: "Save Direct Rules",
+        labelCorpIface: "Corp Internal VPN Interface (Auto-detected)",
+        corpIfacePlaceholder: "e.g. utun9",
+        corpPriorityHint: "Higher priority than direct & outer VPN; ideal for public-IP internal services",
+        labelCorpRoutes: "Custom Corp Internal VPN Domains / IPs / CIDRs (one per line)",
+        corpPlaceholder: "e.g.\ngit.corp.example\napp.corp.example\n172.31.0.0/16",
+        reapplyHint: "After editing gateway or rules, click \"Reapply Routes\" or re-enable split routing",
+        saveCorp: "Save Corp Rules",
+        reapplyRoutes: "Reapply Routes",
+        tip1: "Enabling/disabling prompts for macOS admin authorization and completes within milliseconds.",
+        tip2: "Disable your VPN client's <b>Kill Switch</b> so direct local traffic is not blocked.",
+        tip3: "Closing this window quits the GUI <b>without removing active routes</b>; rebooting macOS restores defaults.",
+        updateAvailable: "New version <b>v{ver}</b> available (current v{cur}){notes}",
+        updateNow: "Update & Restart",
+        downloadingUpdate: "Downloading...",
+        downloadingToast: "Downloading and verifying update package; app will restart automatically...",
+        alreadyLatest: "You're up to date (v{cur})",
+        noGwErr: "Please enter a local router gateway IP in Settings below",
+        noDetectedGwErr: "No physical gateway detected. Please check your Wi-Fi / Ethernet connection.",
+        busyEnable: "Requesting admin privileges and applying split routes...",
+        busyDisable: "Requesting admin privileges and restoring routing table...",
+        busyDaemonOff: "Requesting admin privileges to uninstall background daemon...",
+        busyDaemonOn: "Requesting admin privileges to install auto-switch daemon...",
+        busyUpdateList: "Downloading latest China IP route list...",
+        savedCustom: "Saved {count} custom direct rules",
+        savedCorp: "Saved {count} corp VPN rules",
+        testingTarget: "Checking route and latency for {target}...",
+        outIface: "Interface",
+        nextHop: "Gateway",
+        matchedRoute: "Matched Route",
+        directIface: "(Direct)",
+        timeout: "Timeout / Unreachable",
+        modeDirect: "Direct Local",
+        modeVpn: "VPN Tunnel",
+        modeCorp: "Corp VPN",
+      },
+    };
+
+    let currentLang = localStorage.getItem("vpn_split_lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
+    if (!I18N[currentLang]) currentLang = "zh";
+
+    function t(key, vars = {}) {
+      const dict = I18N[currentLang] || I18N.zh;
+      let s = dict[key] ?? I18N.zh[key] ?? key;
+      for (const [k, v] of Object.entries(vars)) {
+        s = s.replaceAll(`{${k}}`, String(v));
+      }
+      return s;
+    }
+
+    function modeLabel(mode, fallback) {
+      if (mode === "direct") return t("modeDirect");
+      if (mode === "vpn") return t("modeVpn");
+      if (mode === "corp") return t("modeCorp");
+      return fallback;
+    }
+
+    function formatPingLabel(d) {
+      if (d.ping_ms == null) return t("timeout");
+      return d.ping_label;
+    }
+
+    function applyI18n() {
+      document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
+      document.title = t("appTitle");
+      document.getElementById("langToggleBtn").textContent = currentLang === "zh" ? "EN" : "中文";
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        el.textContent = t(el.dataset.i18n);
+      });
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+        el.innerHTML = t(el.dataset.i18nHtml);
+      });
+      document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+        el.placeholder = t(el.dataset.i18nPlaceholder);
+      });
+      document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+        el.title = t(el.dataset.i18nTitle);
+      });
+      if (lastStatus) renderStatus(lastStatus);
+    }
+
+    function toggleLang() {
+      currentLang = currentLang === "zh" ? "en" : "zh";
+      localStorage.setItem("vpn_split_lang", currentLang);
+      applyI18n();
+    }
+
     let lastStatus = null;
     let testTargets = [];
 
@@ -700,7 +965,7 @@
       const banner = document.getElementById("updateAlert");
       if (!silent) {
         btn.disabled = true;
-        btn.textContent = "检查中...";
+        btn.textContent = t("checking");
       }
       try {
         const info = await tauriInvoke("check_update");
@@ -709,12 +974,12 @@
           const notes = info.notes ? ` · ${info.notes.split("\n")[0]}` : "";
           banner.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-              <span>发现新版本 <b>v${info.version}</b>（当前 v${info.current_version}）${notes}</span>
-              <button id="installUpdateBtn" class="btn-primary-sm" onclick="installAppUpdate()">立即升级并重启</button>
+              <span>${t("updateAvailable", { ver: info.version, cur: info.current_version, notes })}</span>
+              <button id="installUpdateBtn" class="btn-primary-sm" onclick="installAppUpdate()">${t("updateNow")}</button>
             </div>
           `;
         } else if (!silent) {
-          showToast(`当前已是最新版本（v${info.current_version}）`, "success");
+          showToast(t("alreadyLatest", { cur: info.current_version }), "success");
         }
       } catch (err) {
         if (!silent) {
@@ -723,7 +988,7 @@
       } finally {
         if (!silent) {
           btn.disabled = false;
-          btn.textContent = "检查更新";
+          btn.textContent = t("checkUpdate");
         }
       }
     }
@@ -732,16 +997,16 @@
       const btn = document.getElementById("installUpdateBtn");
       if (btn) {
         btn.disabled = true;
-        btn.textContent = "正在下载安装...";
+        btn.textContent = t("downloadingUpdate");
       }
-      showToast("正在下载并验证更新包，完成后将自动重启应用...", "warn");
+      showToast(t("downloadingToast"), "warn");
       try {
         await tauriInvoke("install_update");
       } catch (err) {
         showToast(String(err), "error");
         if (btn) {
           btn.disabled = false;
-          btn.textContent = "立即升级并重启";
+          btn.textContent = t("updateNow");
         }
       }
     }
@@ -773,16 +1038,20 @@
 
       if (s.enabled) {
         pill.className = "status-pill on";
-        pill.innerHTML = `<span class="pulse-dot"></span>运行中`;
-        heroSub.textContent = `已接管 ${s.active_count.toLocaleString()} 条国内直连路由 · 出口网关 ${s.active_gateway} · 开启于 ${s.enabled_at}`;
+        pill.innerHTML = `<span class="pulse-dot"></span>${t("running")}`;
+        heroSub.textContent = t("heroRunning", {
+          count: s.active_count.toLocaleString(),
+          gw: s.active_gateway,
+          at: s.enabled_at,
+        });
         toggleBtn.className = "btn-hero-off";
-        toggleBtn.textContent = "关闭并还原";
+        toggleBtn.textContent = t("disableSplit");
       } else {
         pill.className = "status-pill";
-        pill.innerHTML = `<span class="pulse-dot"></span>未开启`;
-        heroSub.textContent = "当前未写入国内直连路由，点击右侧按钮一键开启分流";
+        pill.innerHTML = `<span class="pulse-dot"></span>${t("statusOff")}`;
+        heroSub.textContent = t("heroIdle");
         toggleBtn.className = "btn-hero-on";
-        toggleBtn.textContent = "开启国内分流";
+        toggleBtn.textContent = t("enableSplitLong");
       }
 
       // 概览卡 1：物理网关
@@ -807,10 +1076,10 @@
       } else {
         const opt = document.createElement("option");
         opt.value = "";
-        opt.textContent = "未自动检测到物理网卡";
+        opt.textContent = t("noPhysIfaceOpt");
         select.appendChild(opt);
-        document.getElementById("statGw").textContent = "未检测到";
-        document.getElementById("statIface").textContent = "请在下方手动填写网关";
+        document.getElementById("statGw").textContent = t("notDetected");
+        document.getElementById("statIface").textContent = t("manualGwHint");
       }
 
       // 概览卡 2：VPN 状态
@@ -818,18 +1087,18 @@
       const corpIfaces = (s.vpn && Array.isArray(s.vpn.corp_interfaces)) ? s.vpn.corp_interfaces : [];
       if (s.vpn && s.vpn.active) {
         vpnDot.style.color = "var(--purple)";
-        vpnDot.textContent = "● 已连接";
+        vpnDot.textContent = t("vpnConnected");
         document.getElementById("statVpn").textContent = s.vpn.interfaces.join(", ");
         document.getElementById("statVpnSub").textContent = corpIfaces.length
-          ? `检测到活跃 VPN 隧道 · 内网 ${corpIfaces.join(", ")}`
-          : "检测到活跃 VPN 隧道";
+          ? t("vpnActiveCorpSub", { corp: corpIfaces.join(", ") })
+          : t("vpnActiveSub");
       } else {
         vpnDot.style.color = "var(--muted)";
-        vpnDot.textContent = "● 未连接";
-        document.getElementById("statVpn").textContent = "未检测到";
+        vpnDot.textContent = t("vpnDisconnected");
+        document.getElementById("statVpn").textContent = t("notDetected");
         document.getElementById("statVpnSub").textContent = corpIfaces.length
-          ? `已检测内网 VPN：${corpIfaces.join(", ")}`
-          : "请先连接 ZoogVPN";
+          ? t("vpnOnlyCorpSub", { corp: corpIfaces.join(", ") })
+          : t("vpnPromptSub");
       }
 
       const corpIfaceInput = document.getElementById("corpIfaceInput");
@@ -838,8 +1107,12 @@
       }
 
       // 概览卡 3：规则库
-      document.getElementById("statRules").textContent = s.chnroute_count > 0 ? `${s.chnroute_count.toLocaleString()} 条` : "未下载";
-      document.getElementById("statRulesTime").textContent = s.chnroute_updated_at ? `更新于 ${s.chnroute_updated_at}` : "点击右上角更新";
+      document.getElementById("statRules").textContent = s.chnroute_count > 0
+        ? t("rulesCount", { count: s.chnroute_count.toLocaleString() })
+        : t("notDownloaded");
+      document.getElementById("statRulesTime").textContent = s.chnroute_updated_at
+        ? t("updatedAt", { at: s.chnroute_updated_at })
+        : t("clickUpdateHint");
 
       // 后台守护状态
       const daemonBadge = document.getElementById("daemonBadge");
@@ -847,19 +1120,19 @@
       const daemonDesc = document.getElementById("daemonDesc");
       if (s.daemon_running) {
         daemonBadge.className = "status-pill on";
-        daemonBadge.innerHTML = `<span class="pulse-dot"></span>守护运行中`;
-        daemonBtn.textContent = "停用自动切换";
-        daemonDesc.textContent = "切网 / 唤醒后将自动免密切换到新物理网关";
+        daemonBadge.innerHTML = `<span class="pulse-dot"></span>${t("daemonRunning")}`;
+        daemonBtn.textContent = t("daemonBtnDisable");
+        daemonDesc.textContent = t("daemonDescOn");
       } else if (s.daemon_installed) {
         daemonBadge.className = "status-pill";
-        daemonBadge.textContent = "已安装未运行";
-        daemonBtn.textContent = "重新启动守护";
-        daemonDesc.textContent = "点击重新注册并启动后台守护服务";
+        daemonBadge.textContent = t("daemonInstalledOff");
+        daemonBtn.textContent = t("daemonBtnRestart");
+        daemonDesc.textContent = t("daemonDescInstalledOff");
       } else {
         daemonBadge.className = "status-pill";
-        daemonBadge.textContent = "未开启";
-        daemonBtn.textContent = "开启自动切换";
-        daemonDesc.textContent = "开启后切换 Wi-Fi / 热点或唤醒时自动免密更新路由";
+        daemonBadge.textContent = t("statusOff");
+        daemonBtn.textContent = t("daemonBtnEnable");
+        daemonDesc.textContent = t("daemonDescOff");
       }
 
       // 网关变化提醒
@@ -868,8 +1141,8 @@
         mismatch.className = "alert warn show";
         mismatch.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-            <span>检测到本地网络已切换：已生效路由指向旧网关 <b>${s.active_gateway}</b>，当前物理网关为 <b>${s.detected_gateway}</b>。</span>
-            <button class="btn-primary-sm" onclick="switchToDetectedGateway()">一键切换到 ${s.detected_gateway}</button>
+            <span>${t("mismatchText", { old: s.active_gateway, cur: s.detected_gateway })}</span>
+            <button class="btn-primary-sm" onclick="switchToDetectedGateway()">${t("mismatchBtn", { cur: s.detected_gateway })}</button>
           </div>
         `;
       } else {
@@ -896,13 +1169,13 @@
     function renderChips() {
       const box = document.getElementById("chipsContainer");
       if (!testTargets.length) {
-        box.innerHTML = `<span style="font-size:12px; color:var(--muted);">暂无快捷检测网址，可在上方输入域名后点击「+ 添加」</span>`;
+        box.innerHTML = `<span style="font-size:12px; color:var(--muted);">${t("noTargets")}</span>`;
         return;
       }
-      box.innerHTML = testTargets.map((t, idx) => `
-        <span class="chip" onclick="quickTest('${t.replace(/'/g, "\\'")}')">
-          <span>${t}</span>
-          <span class="chip-del" title="移除" onclick="event.stopPropagation(); removeTestTarget(${idx})">×</span>
+      box.innerHTML = testTargets.map((tItem, idx) => `
+        <span class="chip" onclick="quickTest('${tItem.replace(/'/g, "\\'")}')">
+          <span>${tItem}</span>
+          <span class="chip-del" title="${t("remove")}" onclick="event.stopPropagation(); removeTestTarget(${idx})">×</span>
         </span>
       `).join("");
     }
@@ -910,7 +1183,7 @@
     async function addTestTarget() {
       const raw = document.getElementById("testInput").value.trim();
       if (!raw) {
-        showToast("请先在输入框填写要添加的域名或 IP", "warn");
+        showToast(t("enterTargetWarn"), "warn");
         return;
       }
       const next = [...testTargets, raw];
@@ -918,7 +1191,7 @@
       if (res.ok && Array.isArray(res.test_targets)) {
         testTargets = res.test_targets;
         renderChips();
-        showToast(`已添加到检测列表（当前共 ${testTargets.length} 个网址）`, "success");
+        showToast(t("addedTargets", { count: testTargets.length }), "success");
       }
     }
 
@@ -948,7 +1221,7 @@
         gwInput.dataset.manual = "";
         await enableSplit();
       } else {
-        showToast("未检测到当前物理网卡网关，请检查 Wi-Fi / 有线网络连接", "error");
+        showToast(t("noDetectedGwErr"), "error");
       }
     }
 
@@ -991,10 +1264,10 @@
       }
       const gateway = gwInput.value.trim();
       if (!gateway) {
-        showToast("请先在下方设置中填写本地路由器网关 IP", "error");
+        showToast(t("noGwErr"), "error");
         return;
       }
-      setBusy(true, "正在请求管理员权限并写入分流路由...");
+      setBusy(true, t("busyEnable"));
       const data = await invokeRust("enable", {
         gateway,
         custom_routes: getCustomRoutesArray(),
@@ -1007,7 +1280,7 @@
     }
 
     async function disableSplit() {
-      setBusy(true, "正在请求管理员权限并还原系统路由表...");
+      setBusy(true, t("busyDisable"));
       const data = await invokeRust("disable");
       if (data.status) renderStatus(data.status);
       showToast(data.message, data.ok ? "success" : "error");
@@ -1017,13 +1290,13 @@
     async function toggleDaemon() {
       const running = lastStatus && lastStatus.daemon_running;
       if (running) {
-        setBusy(true, "正在请求管理员权限并停用后台守护...");
+        setBusy(true, t("busyDaemonOff"));
         const data = await invokeRust("uninstall_daemon");
         if (data.status) renderStatus(data.status);
         showToast(data.message, data.ok ? "success" : "error");
         setBusy(false);
       } else {
-        setBusy(true, "正在请求管理员权限并安装「切网自动切换」后台守护...");
+        setBusy(true, t("busyDaemonOn"));
         const data = await invokeRust("install_daemon");
         if (data.status) renderStatus(data.status);
         showToast(data.message, data.ok ? "success" : "error");
@@ -1032,7 +1305,7 @@
     }
 
     async function updateList() {
-      setBusy(true, "正在在线下载最新国内 IP 规则库...");
+      setBusy(true, t("busyUpdateList"));
       const data = await invokeRust("update_list");
       if (data.status) renderStatus(data.status);
       showToast(data.message, data.ok ? "success" : "error");
@@ -1044,7 +1317,7 @@
       if (data.ok) {
         document.getElementById("customRoutes").value = data.custom_routes.join("\n");
         document.getElementById("customRoutes").dataset.dirty = "";
-        showToast(`已保存 ${data.custom_routes.length} 条自定义直连规则`, "success");
+        showToast(t("savedCustom", { count: data.custom_routes.length }), "success");
       }
     }
 
@@ -1053,7 +1326,7 @@
       if (data.ok) {
         document.getElementById("corpRoutes").value = data.corp_routes.join("\n");
         document.getElementById("corpRoutes").dataset.dirty = "";
-        showToast(`已保存 ${data.corp_routes.length} 条公司内网 VPN 规则`, "success");
+        showToast(t("savedCorp", { count: data.corp_routes.length }), "success");
       }
     }
 
@@ -1074,22 +1347,23 @@
       const box = document.getElementById("testResult");
       if (!target) return;
       box.className = "test-result show";
-      box.textContent = `正在检测 ${target} 的路由去向与 Ping 延迟...`;
+      box.textContent = t("testingTarget", { target });
       const d = await invokeRust("test_route", { target });
       if (!d.ok) {
         box.innerHTML = `<span style="color:var(--danger);">${d.error}</span>`;
         return;
       }
+      const gwText = d.gateway === "(直连接口)" ? t("directIface") : d.gateway;
       box.innerHTML = `
         <div style="margin-bottom:5px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
-          <span class="tag ${d.mode}">${d.mode_label}</span>
+          <span class="tag ${d.mode}">${modeLabel(d.mode, d.mode_label)}</span>
           <b>${d.target}</b> → <code>${d.ip}</code>
-          <span class="ping-pill ${pingClass(d.ping_ms)}">Ping: ${d.ping_label}</span>
+          <span class="ping-pill ${pingClass(d.ping_ms)}">Ping: ${formatPingLabel(d)}</span>
         </div>
         <div style="color:var(--muted);">
-          出口网卡：<code>${d.interface}</code> &nbsp;|&nbsp;
-          下一跳网关：<code>${d.gateway}</code> &nbsp;|&nbsp;
-          命中路由：<code>${d.matched_route}</code>
+          ${t("outIface")}：<code>${d.interface}</code> &nbsp;|&nbsp;
+          ${t("nextHop")}：<code>${gwText}</code> &nbsp;|&nbsp;
+          ${t("matchedRoute")}：<code>${d.matched_route}</code>
         </div>
       `;
     }
@@ -1097,41 +1371,41 @@
     async function runBatchTest() {
       const targets = testTargets.slice();
       if (!targets.length) {
-        showToast("检测列表为空，请先输入域名并点击「+ 添加」", "warn");
+        showToast(t("emptyTargetsWarn"), "warn");
         return;
       }
       const btn = document.getElementById("batchBtn");
       const table = document.getElementById("batchTable");
       const tbody = document.getElementById("batchBody");
       btn.disabled = true;
-      btn.textContent = "检测中...";
+      btn.textContent = t("testing");
       table.className = "batch-table show";
-      tbody.innerHTML = targets.map((t, idx) => `
+      tbody.innerHTML = targets.map((tItem, idx) => `
         <tr id="row-${idx}">
-          <td><b>${t}</b></td>
-          <td colspan="4" style="color:var(--muted);">测速中...</td>
+          <td><b>${tItem}</b></td>
+          <td colspan="4" style="color:var(--muted);">${t("pinging")}</td>
         </tr>
       `).join("");
 
-      await Promise.all(targets.map(async (t, idx) => {
-        const d = await invokeRust("test_route", { target: t });
+      await Promise.all(targets.map(async (tItem, idx) => {
+        const d = await invokeRust("test_route", { target: tItem });
         const row = document.getElementById(`row-${idx}`);
         if (!row) return;
         if (!d.ok) {
-          row.innerHTML = `<td><b>${t}</b></td><td colspan="4" style="color:var(--danger);">${d.error}</td>`;
+          row.innerHTML = `<td><b>${tItem}</b></td><td colspan="4" style="color:var(--danger);">${d.error}</td>`;
           return;
         }
         row.innerHTML = `
           <td><b>${d.target}</b></td>
           <td><code>${d.ip}</code></td>
-          <td><span class="tag ${d.mode}">${d.mode_label}</span></td>
+          <td><span class="tag ${d.mode}">${modeLabel(d.mode, d.mode_label)}</span></td>
           <td><code>${d.interface}</code></td>
-          <td><span class="ping-pill ${pingClass(d.ping_ms)}">${d.ping_label}</span></td>
+          <td><span class="ping-pill ${pingClass(d.ping_ms)}">${formatPingLabel(d)}</span></td>
         `;
       }));
 
       btn.disabled = false;
-      btn.textContent = "一键批量检测";
+      btn.textContent = t("batchTest");
     }
 
     document.getElementById("gatewayInput").addEventListener("input", (e) => {
@@ -1147,6 +1421,7 @@
       e.target.dataset.dirty = "1";
     });
 
+    applyI18n();
     loadVersion();
     refreshStatus();
     setTimeout(() => checkForUpdates(true), 2500);
