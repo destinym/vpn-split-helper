@@ -11,9 +11,13 @@ use network::{
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
-use tauri::State;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{Emitter, State};
 use tauri_plugin_updater::UpdaterExt;
+
+const RELEASES_URL: &str = "https://github.com/destinym/vpn-split-helper/releases/latest";
 
 struct AppState {
     paths: Arc<AppPaths>,
@@ -26,6 +30,12 @@ struct UpdateInfo {
     current_version: String,
     version: Option<String>,
     notes: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct UpdateProgress {
+    downloaded: u64,
+    total: Option<u64>,
 }
 
 fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
@@ -192,6 +202,18 @@ async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
 }
 
 #[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("仅支持打开 http/https 链接".to_string());
+    }
+    Command::new("/usr/bin/open")
+        .arg(&url)
+        .spawn()
+        .map_err(|e| format!("打开链接失败：{}", e))?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     let updater = app
         .updater()
@@ -204,8 +226,22 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
         return Err("当前已是最新版本".to_string());
     };
 
+    let mut downloaded: u64 = 0;
+    let app_handle = app.clone();
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(
+            move |chunk_len, content_len| {
+                downloaded = downloaded.saturating_add(chunk_len as u64);
+                let _ = app_handle.emit(
+                    "update-progress",
+                    UpdateProgress {
+                        downloaded,
+                        total: content_len,
+                    },
+                );
+            },
+            || {},
+        )
         .await
         .map_err(|e| format!("下载或安装更新失败：{}", e))?;
 
@@ -256,11 +292,80 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
+        .setup(|app| {
+            let check_app = MenuItem::with_id(app, "check-update", "检查更新 / Check for Updates…", true, None::<&str>)?;
+            let check_help = MenuItem::with_id(app, "check-update-help", "检查更新 / Check for Updates…", true, None::<&str>)?;
+            let open_gh = MenuItem::with_id(app, "open-github", "GitHub Releases…", true, None::<&str>)?;
+
+            let app_submenu = Submenu::with_items(
+                app,
+                "VPN 分流助手",
+                true,
+                &[
+                    &PredefinedMenuItem::about(app, None, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &check_app,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::hide(app, None)?,
+                    &PredefinedMenuItem::hide_others(app, None)?,
+                    &PredefinedMenuItem::show_all(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::quit(app, None)?,
+                ],
+            )?;
+            let edit_submenu = Submenu::with_items(
+                app,
+                "Edit",
+                true,
+                &[
+                    &PredefinedMenuItem::undo(app, None)?,
+                    &PredefinedMenuItem::redo(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::cut(app, None)?,
+                    &PredefinedMenuItem::copy(app, None)?,
+                    &PredefinedMenuItem::paste(app, None)?,
+                    &PredefinedMenuItem::select_all(app, None)?,
+                ],
+            )?;
+            let window_submenu = Submenu::with_items(
+                app,
+                "Window",
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(app, None)?,
+                    &PredefinedMenuItem::close_window(app, None)?,
+                ],
+            )?;
+            let help_submenu = Submenu::with_items(
+                app,
+                "Help",
+                true,
+                &[
+                    &check_help,
+                    &PredefinedMenuItem::separator(app)?,
+                    &open_gh,
+                ],
+            )?;
+
+            let menu = Menu::with_items(app, &[&app_submenu, &edit_submenu, &window_submenu, &help_submenu])?;
+            app.set_menu(menu)?;
+            Ok(())
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "check-update" | "check-update-help" => {
+                let _ = app.emit("menu-check-update", ());
+            }
+            "open-github" => {
+                let _ = Command::new("/usr/bin/open").arg(RELEASES_URL).spawn();
+            }
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![
             ipc_dispatch,
             get_app_version,
             check_update,
-            install_update
+            install_update,
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("启动 VPN 分流助手失败");

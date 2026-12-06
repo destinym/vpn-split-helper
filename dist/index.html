@@ -514,6 +514,110 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12px;
     }
+
+    /* 自动更新弹窗 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 9, 18, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 20px;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .modal-close {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 18px;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .modal-close:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,0.08); }
+    .modal-body { padding: 18px; font-size: 13px; }
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.16);
+    }
+    .update-ver-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .ver-badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: rgba(148, 163, 184, 0.14);
+      border: 1px solid var(--border);
+    }
+    .ver-badge.is-new {
+      background: rgba(52, 211, 153, 0.14);
+      border-color: rgba(52, 211, 153, 0.4);
+      color: var(--success);
+      font-weight: 600;
+    }
+    .update-notes {
+      margin: 0 0 12px 0;
+      padding: 10px 12px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--muted);
+      white-space: pre-wrap;
+      max-height: 160px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .update-progress-wrap { margin-top: 10px; }
+    .update-progress-bar {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+      overflow: hidden;
+    }
+    .update-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #3b82f6, #34d399);
+      width: 0%;
+      transition: width 0.2s ease;
+    }
+    .update-progress-text {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: right;
+    }
   </style>
 </head>
 <body>
@@ -676,6 +780,18 @@
     </section>
   </div>
 
+  <!-- 自动更新弹窗 -->
+  <div id="updateModal" class="modal-backdrop" onclick="onUpdateModalBackdrop()">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <span id="updateModalTitle">软件更新</span>
+        <button id="updateModalClose" class="modal-close" onclick="closeUpdateModal()">×</button>
+      </div>
+      <div id="updateModalBody" class="modal-body"></div>
+      <div id="updateModalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
   <script>
     const I18N = {
       zh: {
@@ -765,6 +881,15 @@
         downloadingUpdate: "正在下载安装...",
         downloadingToast: "正在下载并验证更新包，完成后将自动重启应用...",
         alreadyLatest: "当前已是最新版本（v{cur}）",
+        updateModalTitle: "软件更新",
+        updateCheckingMsg: "正在检查 GitHub Releases 最新版本...",
+        updateUpToDateMsg: "当前已是最新版本（v{cur}）",
+        updateFailedMsg: "检查或安装更新失败",
+        updateManualDownload: "手动下载 (Releases)",
+        updateLater: "稍后提醒",
+        updateClose: "关闭",
+        updateDownloadingPct: "正在下载更新包 {pct}%（{dl} / {total}）",
+        updateDownloadingBytes: "正在下载更新包（已下载 {dl}）...",
         noGwErr: "请先在下方设置中填写本地路由器网关 IP",
         noDetectedGwErr: "未检测到当前物理网卡网关，请检查 Wi-Fi / 有线网络连接",
         busyEnable: "正在请求管理员权限并写入分流路由...",
@@ -871,6 +996,15 @@
         downloadingUpdate: "Downloading...",
         downloadingToast: "Downloading and verifying update package; app will restart automatically...",
         alreadyLatest: "You're up to date (v{cur})",
+        updateModalTitle: "Software Update",
+        updateCheckingMsg: "Checking GitHub Releases for updates...",
+        updateUpToDateMsg: "You're already on the latest version (v{cur})",
+        updateFailedMsg: "Failed to check or install update",
+        updateManualDownload: "Manual Download",
+        updateLater: "Later",
+        updateClose: "Close",
+        updateDownloadingPct: "Downloading update {pct}% ({dl} / {total})",
+        updateDownloadingBytes: "Downloading update ({dl} downloaded)...",
         noGwErr: "Please enter a local router gateway IP in Settings below",
         noDetectedGwErr: "No physical gateway detected. Please check your Wi-Fi / Ethernet connection.",
         busyEnable: "Requesting admin privileges and applying split routes...",
@@ -960,12 +1094,119 @@
       } catch (_) {}
     }
 
+    const RELEASES_URL = "https://github.com/destinym/vpn-split-helper/releases/latest";
+    let updateModalState = null; // { status: "checking"|"available"|"up-to-date"|"downloading"|"error", info?, error?, downloaded?, total? }
+
+    function formatBytes(bytes) {
+      if (bytes == null || isNaN(bytes)) return "";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function openExternalReleases() {
+      tauriInvoke("open_external_url", { url: RELEASES_URL }).catch(() => {});
+    }
+
+    function closeUpdateModal() {
+      if (updateModalState && updateModalState.status === "downloading") return;
+      updateModalState = null;
+      document.getElementById("updateModal").classList.remove("show");
+    }
+
+    function onUpdateModalBackdrop() {
+      closeUpdateModal();
+    }
+
+    function renderUpdateModal() {
+      const modal = document.getElementById("updateModal");
+      if (!updateModalState) {
+        modal.classList.remove("show");
+        return;
+      }
+      modal.classList.add("show");
+      document.getElementById("updateModalTitle").textContent = t("updateModalTitle");
+      const closeBtn = document.getElementById("updateModalClose");
+      closeBtn.disabled = updateModalState.status === "downloading";
+
+      const bodyEl = document.getElementById("updateModalBody");
+      const footerEl = document.getElementById("updateModalFooter");
+      const st = updateModalState;
+
+      if (st.status === "checking") {
+        bodyEl.innerHTML = `<div style="padding:12px 0; color:var(--muted);">${t("updateCheckingMsg")}</div>`;
+        footerEl.innerHTML = `
+          <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
+          <button class="btn-soft" onclick="closeUpdateModal()">${t("updateClose")}</button>
+        `;
+      } else if (st.status === "up-to-date") {
+        const cur = (st.info && st.info.current_version) || document.getElementById("appVersion").textContent.replace(/^v/, "");
+        bodyEl.innerHTML = `<div style="padding:10px 0; color:var(--success); font-weight:500;">✓ ${t("updateUpToDateMsg", { cur })}</div>`;
+        footerEl.innerHTML = `
+          <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
+          <button class="btn-primary-sm" onclick="closeUpdateModal()">${t("updateClose")}</button>
+        `;
+      } else if (st.status === "available" || st.status === "downloading") {
+        const info = st.info || {};
+        const notesHtml = info.notes ? `<pre class="update-notes">${info.notes.replace(/</g, "&lt;")}</pre>` : "";
+        let progHtml = "";
+        if (st.status === "downloading") {
+          const dl = st.downloaded || 0;
+          const total = st.total || 0;
+          const pct = total > 0 ? Math.min(100, Math.round((dl / total) * 100)) : null;
+          const progText = pct !== null
+            ? t("updateDownloadingPct", { pct, dl: formatBytes(dl), total: formatBytes(total) })
+            : t("updateDownloadingBytes", { dl: formatBytes(dl) });
+          progHtml = `
+            <div class="update-progress-wrap">
+              <div class="update-progress-bar">
+                <div class="update-progress-fill" style="width:${pct !== null ? pct : 35}%;"></div>
+              </div>
+              <div class="update-progress-text">${progText}</div>
+            </div>
+          `;
+        }
+        bodyEl.innerHTML = `
+          <div class="update-ver-row">
+            <span class="ver-badge">v${info.current_version || ""}</span>
+            <span style="color:var(--muted);">→</span>
+            <span class="ver-badge is-new">v${info.version || ""}</span>
+          </div>
+          ${notesHtml}
+          ${progHtml}
+        `;
+        if (st.status === "available") {
+          footerEl.innerHTML = `
+            <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
+            <button class="btn-soft" onclick="closeUpdateModal()">${t("updateLater")}</button>
+            <button class="btn-primary-sm" onclick="installAppUpdate()">${t("updateNow")}</button>
+          `;
+        } else {
+          footerEl.innerHTML = `
+            <button class="btn-soft" style="margin-right:auto;" disabled>${t("updateManualDownload")}</button>
+            <button class="btn-primary-sm" disabled>${t("downloadingUpdate")}</button>
+          `;
+        }
+      } else if (st.status === "error") {
+        bodyEl.innerHTML = `
+          <div style="color:var(--danger); font-weight:500; margin-bottom:6px;">${t("updateFailedMsg")}</div>
+          <pre class="update-notes" style="color:var(--danger);">${String(st.error || "").replace(/</g, "&lt;")}</pre>
+        `;
+        footerEl.innerHTML = `
+          <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
+          <button class="btn-primary-sm" onclick="closeUpdateModal()">${t("updateClose")}</button>
+        `;
+      }
+    }
+
     async function checkForUpdates(silent = false) {
       const btn = document.getElementById("checkUpdateBtn");
       const banner = document.getElementById("updateAlert");
       if (!silent) {
         btn.disabled = true;
         btn.textContent = t("checking");
+        updateModalState = { status: "checking" };
+        renderUpdateModal();
       }
       try {
         const info = await tauriInvoke("check_update");
@@ -975,15 +1216,26 @@
           banner.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
               <span>${t("updateAvailable", { ver: info.version, cur: info.current_version, notes })}</span>
-              <button id="installUpdateBtn" class="btn-primary-sm" onclick="installAppUpdate()">${t("updateNow")}</button>
+              <button id="installUpdateBtn" class="btn-primary-sm" onclick="openAvailableUpdateModal()">${t("updateNow")}</button>
             </div>
           `;
-        } else if (!silent) {
-          showToast(t("alreadyLatest", { cur: info.current_version }), "success");
+          window.__latestUpdateInfo = info;
+          if (!silent) {
+            updateModalState = { status: "available", info };
+            renderUpdateModal();
+          }
+        } else {
+          banner.className = "alert success";
+          banner.textContent = "";
+          if (!silent) {
+            updateModalState = { status: "up-to-date", info };
+            renderUpdateModal();
+          }
         }
       } catch (err) {
         if (!silent) {
-          showToast(String(err), "warn");
+          updateModalState = { status: "error", error: String(err) };
+          renderUpdateModal();
         }
       } finally {
         if (!silent) {
@@ -993,21 +1245,25 @@
       }
     }
 
-    async function installAppUpdate() {
-      const btn = document.getElementById("installUpdateBtn");
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = t("downloadingUpdate");
+    function openAvailableUpdateModal() {
+      if (window.__latestUpdateInfo) {
+        updateModalState = { status: "available", info: window.__latestUpdateInfo };
+        renderUpdateModal();
+      } else {
+        checkForUpdates(false);
       }
-      showToast(t("downloadingToast"), "warn");
+    }
+
+    async function installAppUpdate() {
+      if (updateModalState && updateModalState.status === "downloading") return;
+      const info = (updateModalState && updateModalState.info) || window.__latestUpdateInfo || {};
+      updateModalState = { status: "downloading", info, downloaded: 0, total: null };
+      renderUpdateModal();
       try {
         await tauriInvoke("install_update");
       } catch (err) {
-        showToast(String(err), "error");
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = t("updateNow");
-        }
+        updateModalState = { status: "error", info, error: String(err) };
+        renderUpdateModal();
       }
     }
 
@@ -1420,6 +1676,23 @@
     document.getElementById("corpIfaceInput").addEventListener("input", (e) => {
       e.target.dataset.dirty = "1";
     });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeUpdateModal();
+    });
+
+    if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
+      window.__TAURI__.event.listen("menu-check-update", () => {
+        checkForUpdates(false);
+      });
+      window.__TAURI__.event.listen("update-progress", (event) => {
+        if (updateModalState && updateModalState.status === "downloading" && event.payload) {
+          updateModalState.downloaded = event.payload.downloaded || 0;
+          updateModalState.total = event.payload.total || null;
+          renderUpdateModal();
+        }
+      });
+    }
 
     applyI18n();
     loadVersion();
