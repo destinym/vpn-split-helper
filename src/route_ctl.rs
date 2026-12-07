@@ -1,11 +1,17 @@
+use std::collections::HashSet;
 use std::ffi::CString;
 use std::fs;
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::net::Ipv4Addr;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
+
+const RESOLVER_DIR: &str = "/etc/resolver";
+const RESOLVER_MARKER: &str = "# managed by chnroute-gui";
 
 const PF_ROUTE: i32 = 17;
 const SOCK_RAW: i32 = 3;
@@ -451,6 +457,83 @@ impl Drop for RouteSocket {
     }
 }
 
+fn is_valid_resolver_domain(domain: &str) -> bool {
+    if domain.is_empty()
+        || domain.len() > 253
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || domain.contains("..")
+    {
+        return false;
+    }
+    domain.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    })
+}
+
+fn write_resolver_file(domain: &str, nameservers: &[Ipv4Addr]) -> Result<(), i32> {
+    if !is_valid_resolver_domain(domain) || nameservers.is_empty() {
+        return Ok(());
+    }
+    let dir = Path::new(RESOLVER_DIR);
+    if !dir.exists() {
+        fs::create_dir_all(dir).map_err(|e| e.raw_os_error().unwrap_or(EACCES))?;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
+    }
+    let mut body = String::from(RESOLVER_MARKER);
+    body.push('\n');
+    for ns in nameservers {
+        body.push_str("nameserver ");
+        body.push_str(&ns.to_string());
+        body.push('\n');
+    }
+    let file_path = dir.join(domain);
+    fs::write(&file_path, body).map_err(|e| e.raw_os_error().unwrap_or(EACCES))?;
+    let _ = fs::set_permissions(&file_path, fs::Permissions::from_mode(0o644));
+    Ok(())
+}
+
+fn prune_managed_resolvers(keep: &HashSet<String>) -> Result<usize, i32> {
+    let dir = Path::new(RESOLVER_DIR);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Ok(0);
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if keep.contains(name) {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if content.starts_with(RESOLVER_MARKER) {
+            fs::remove_file(&path).map_err(|e| e.raw_os_error().unwrap_or(EACCES))?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+fn flush_macos_dns_cache() {
+    let _ = Command::new("/usr/bin/dscacheutil")
+        .arg("-flushcache")
+        .output();
+    let _ = Command::new("/usr/bin/killall")
+        .args(["-HUP", "mDNSResponder"])
+        .output();
+}
+
 pub fn apply_route_batch_file(path: &Path) -> Result<String, String> {
     let content =
         fs::read_to_string(path).map_err(|e| format!("读取路由批次文件失败：{}", e))?;
@@ -465,6 +548,7 @@ pub fn apply_route_batch_str(content: &str) -> Result<String, String> {
     let mut succeeded = 0usize;
     let mut ignored_errors = 0usize;
     let mut first_errno: Option<i32> = None;
+    let mut dns_changed = false;
 
     for raw_line in content.lines() {
         let line = raw_line.trim();
@@ -505,6 +589,35 @@ pub fn apply_route_batch_str(content: &str) -> Result<String, String> {
                 };
                 sock.add_or_change_iface_route(dst, prefix, if_index)
             }
+            "dns-add" => {
+                let Some(domain) = parts.next() else { continue };
+                let nameservers: Vec<Ipv4Addr> = parts
+                    .filter_map(|s| s.parse::<Ipv4Addr>().ok())
+                    .collect();
+                if !is_valid_resolver_domain(domain) || nameservers.is_empty() {
+                    continue;
+                }
+                let r = write_resolver_file(domain, &nameservers);
+                if r.is_ok() {
+                    dns_changed = true;
+                }
+                r
+            }
+            "dns-prune" => {
+                let keep: HashSet<String> = parts
+                    .filter(|d| is_valid_resolver_domain(d))
+                    .map(|d| d.to_string())
+                    .collect();
+                match prune_managed_resolvers(&keep) {
+                    Ok(removed) => {
+                        if removed > 0 {
+                            dns_changed = true;
+                        }
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                }
+            }
             _ => continue,
         };
 
@@ -521,6 +634,10 @@ pub fn apply_route_batch_str(content: &str) -> Result<String, String> {
                 ignored_errors += 1;
             }
         }
+    }
+
+    if dns_changed {
+        flush_macos_dns_cache();
     }
 
     if ops > 0 && succeeded == 0 {
@@ -661,5 +778,16 @@ mod tests {
         assert_eq!(size_of::<RtMetrics>(), 56);
         assert_eq!(size_of::<RtMsghdr>(), 92);
         assert_eq!(size_of::<SockAddrIn>(), 16);
+    }
+
+    #[test]
+    fn test_is_valid_resolver_domain() {
+        assert!(is_valid_resolver_domain("hwwt2.com"));
+        assert!(is_valid_resolver_domain("sub.hwwt2.com"));
+        assert!(!is_valid_resolver_domain(""));
+        assert!(!is_valid_resolver_domain("localhost"));
+        assert!(!is_valid_resolver_domain("*.hwwt2.com"));
+        assert!(!is_valid_resolver_domain("../etc/passwd"));
+        assert!(!is_valid_resolver_domain("a/b.com"));
     }
 }

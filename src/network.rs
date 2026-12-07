@@ -281,6 +281,13 @@ fn normalize_domain(raw: &str) -> Option<String> {
     Some(s)
 }
 
+fn normalize_wildcard_domain(raw: &str) -> Option<String> {
+    let s = raw.trim().to_lowercase();
+    let rest = s.strip_prefix("*.")?;
+    let domain = normalize_domain(rest)?;
+    Some(format!("*.{}", domain))
+}
+
 fn normalize_custom_entry(raw: &str) -> Option<String> {
     let s = raw.trim();
     if s.is_empty() || s.starts_with('#') {
@@ -289,7 +296,61 @@ fn normalize_custom_entry(raw: &str) -> Option<String> {
     if let Some(cidr) = normalize_cidr(s) {
         return Some(cidr);
     }
+    if let Some(wildcard) = normalize_wildcard_domain(s) {
+        return Some(wildcard);
+    }
     normalize_domain(s)
+}
+
+fn extract_wildcard_domains(entries: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for entry in entries {
+        if let Some(rest) = entry.strip_prefix("*.") {
+            if let Some(domain) = normalize_domain(rest) {
+                if seen.insert(domain.clone()) {
+                    out.push(domain);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn resolve_domain_via_dns(domain: &str, dns_servers: &[String]) -> Vec<String> {
+    for ns in dns_servers {
+        let Ok(out) = Command::new("/usr/bin/dig")
+            .args([
+                &format!("@{}", ns),
+                "+short",
+                "+time=1",
+                "+tries=1",
+                "A",
+                domain,
+            ])
+            .output()
+        else {
+            continue;
+        };
+        if !out.status.success() {
+            continue;
+        }
+        let mut ips = Vec::new();
+        let mut seen = HashSet::new();
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let trimmed = line.trim();
+            if let Ok(ip) = trimmed.parse::<Ipv4Addr>() {
+                let s = ip.to_string();
+                if seen.insert(s.clone()) {
+                    ips.push(s);
+                }
+            }
+        }
+        if !ips.is_empty() {
+            return ips;
+        }
+    }
+    Vec::new()
 }
 
 fn parse_custom_entries<I, S>(lines: I) -> Vec<String>
@@ -316,33 +377,47 @@ fn load_custom_entries(path: &Path) -> Vec<String> {
     }
 }
 
-fn resolve_custom_entries_to_cidrs(entries: &[String]) -> (Vec<String>, Vec<String>, Vec<String>) {
+fn resolve_custom_entries_to_cidrs(
+    entries: &[String],
+    fallback_dns: &[String],
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut cidrs = Vec::new();
     let mut resolved_notes = Vec::new();
     let mut failed_domains = Vec::new();
 
     for entry in entries {
+        if entry.starts_with("*.") {
+            // 通配符域名走 macOS /etc/resolver Split DNS，不在这里做单 IP 解析
+            continue;
+        }
         if let Some(cidr) = normalize_cidr(entry) {
             cidrs.push(cidr);
             continue;
         }
+        let mut ips = Vec::new();
+        let mut seen_ip = HashSet::new();
         if let Ok(addrs) = (entry.as_str(), 443).to_socket_addrs() {
-            let mut ips = Vec::new();
-            let mut seen_ip = HashSet::new();
             for addr in addrs {
                 if let SocketAddr::V4(v4) = addr {
                     let ip_s = v4.ip().to_string();
                     if seen_ip.insert(ip_s.clone()) {
-                        cidrs.push(format!("{}/32", ip_s));
                         ips.push(ip_s);
                     }
                 }
             }
-            if !ips.is_empty() {
-                resolved_notes.push(format!("{} → {}", entry, ips.join(", ")));
-            } else {
-                failed_domains.push(entry.clone());
+        }
+        if ips.is_empty() && !fallback_dns.is_empty() {
+            for ip_s in resolve_domain_via_dns(entry, fallback_dns) {
+                if seen_ip.insert(ip_s.clone()) {
+                    ips.push(ip_s);
+                }
             }
+        }
+        if !ips.is_empty() {
+            for ip_s in &ips {
+                cidrs.push(format!("{}/32", ip_s));
+            }
+            resolved_notes.push(format!("{} → {}", entry, ips.join(", ")));
         } else {
             failed_domains.push(entry.clone());
         }
@@ -591,6 +666,95 @@ fn is_tunnel_iface(iface: &str) -> bool {
         || iface.starts_with("ppp")
         || iface.starts_with("ipsec")
         || iface.starts_with("tun")
+}
+
+fn is_ip_routed_via_tunnel(ip: &str) -> bool {
+    let Ok(out) = Command::new("/sbin/route").args(["-n", "get", ip]).output() else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix("interface:"))
+        .map(|s| is_tunnel_iface(s.trim()))
+        .unwrap_or(false)
+}
+
+fn get_physical_dns_servers(phys_ifaces: &[PhysInterface], gw: &str) -> Vec<String> {
+    let mut servers = Vec::new();
+    let mut seen = HashSet::new();
+
+    let target_iface = phys_ifaces
+        .iter()
+        .find(|i| i.gateway == gw)
+        .or_else(|| phys_ifaces.first());
+
+    if let Some(iface) = target_iface {
+        if let Ok(out) = Command::new("/usr/sbin/ipconfig")
+            .args(["getoption", &iface.device, "domain_name_server"])
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for token in text.split(|c: char| c.is_whitespace() || c == ',') {
+                    let t = token.trim();
+                    if let Ok(ip) = t.parse::<Ipv4Addr>() {
+                        let s = ip.to_string();
+                        if seen.insert(s.clone()) {
+                            servers.push(s);
+                        }
+                    }
+                }
+            }
+        }
+
+        if servers.is_empty() && !iface.name.is_empty() {
+            if let Ok(out) = Command::new("/usr/sbin/networksetup")
+                .args(["-getdnsservers", &iface.name])
+                .output()
+            {
+                if out.status.success() {
+                    let text = String::from_utf8_lossy(&out.stdout);
+                    for line in text.lines() {
+                        let t = line.trim();
+                        if let Ok(ip) = t.parse::<Ipv4Addr>() {
+                            let s = ip.to_string();
+                            if seen.insert(s.clone()) {
+                                servers.push(s);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if servers.is_empty() {
+        if let Ok(gw_ip) = gw.trim().parse::<Ipv4Addr>() {
+            servers.push(gw_ip.to_string());
+        }
+    }
+    servers
+}
+
+fn append_split_dns_batch(batch: &mut String, domains: &[String], dns_servers: &[String]) {
+    if domains.is_empty() || dns_servers.is_empty() {
+        batch.push_str("dns-prune\n");
+        return;
+    }
+    batch.push_str("dns-prune");
+    for d in domains {
+        batch.push(' ');
+        batch.push_str(d);
+    }
+    batch.push('\n');
+    let ns_joined = dns_servers.join(" ");
+    for d in domains {
+        batch.push_str("dns-add ");
+        batch.push_str(d);
+        batch.push(' ');
+        batch.push_str(&ns_joined);
+        batch.push('\n');
+    }
 }
 
 fn is_private_route_dest(dest: &str) -> bool {
@@ -868,14 +1032,24 @@ pub fn enable_split(
         Some(list) => save_custom_routes(paths, &list),
         None => load_custom_entries(&paths.custom_file),
     };
-    let (custom_cidrs, resolved_notes, mut failed_domains) =
-        resolve_custom_entries_to_cidrs(&custom);
+    let split_dns_domains = extract_wildcard_domains(&custom);
+    let dns_servers = get_physical_dns_servers(&phys_ifaces, &gw);
+    let (mut custom_cidrs, resolved_notes, mut failed_domains) =
+        resolve_custom_entries_to_cidrs(&custom, &dns_servers);
+    if !split_dns_domains.is_empty() {
+        for ns in &dns_servers {
+            if ns != &gw && is_ip_routed_via_tunnel(ns) {
+                custom_cidrs.push(format!("{}/32", ns));
+            }
+        }
+    }
 
     let corp_entries = match corp_routes_opt {
         Some(list) => save_corp_routes(paths, &list),
         None => load_custom_entries(&paths.corp_file),
     };
-    let (corp_cidrs_raw, corp_notes, corp_failed) = resolve_custom_entries_to_cidrs(&corp_entries);
+    let (corp_cidrs_raw, corp_notes, corp_failed) =
+        resolve_custom_entries_to_cidrs(&corp_entries, &[]);
     failed_domains.extend(corp_failed);
     let corp_cidrs = parse_valid_cidrs(corp_cidrs_raw);
 
@@ -926,6 +1100,7 @@ pub fn enable_split(
         batch.push_str(&corp_iface);
         batch.push('\n');
     }
+    append_split_dns_batch(&mut batch, &split_dns_domains, &dns_servers);
 
     run_admin_route_batch(&batch)?;
 
@@ -960,6 +1135,17 @@ pub fn enable_split(
     if !resolved_notes.is_empty() {
         msg.push_str(&format!("；自定义直连：{}", resolved_notes.join("、")));
     }
+    if !split_dns_domains.is_empty() && !dns_servers.is_empty() {
+        let wildcards: Vec<String> = split_dns_domains
+            .iter()
+            .map(|d| format!("*.{}", d))
+            .collect();
+        msg.push_str(&format!(
+            "；Split DNS：{} → {}",
+            wildcards.join("、"),
+            dns_servers.join(", ")
+        ));
+    }
     if !corp_notes.is_empty() {
         msg.push_str(&format!("；公司内网 VPN：{}", corp_notes.join("、")));
     }
@@ -969,6 +1155,23 @@ pub fn enable_split(
     Ok(msg)
 }
 
+fn has_managed_resolvers() -> bool {
+    let Ok(entries) = fs::read_dir("/etc/resolver") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            if let Ok(content) = fs::read_to_string(&path) {
+                if content.starts_with("# managed by chnroute-gui") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 pub fn disable_split(paths: &AppPaths) -> Result<String, String> {
     let saved_state = load_state(paths);
     let routes = match &saved_state {
@@ -976,22 +1179,26 @@ pub fn disable_split(paths: &AppPaths) -> Result<String, String> {
         None => {
             let chn = load_lines_file(&paths.chnroute_file);
             let custom = load_custom_entries(&paths.custom_file);
-            let (custom_cidrs, _, _) = resolve_custom_entries_to_cidrs(&custom);
+            let (custom_cidrs, _, _) = resolve_custom_entries_to_cidrs(&custom, &[]);
             parse_valid_cidrs(chn.into_iter().chain(custom_cidrs))
         }
     };
 
     if routes.is_empty() {
         save_state(paths, None);
+        if has_managed_resolvers() {
+            let _ = run_admin_route_batch("dns-prune\n");
+        }
         return Ok("当前没有需要清理的路由".to_string());
     }
 
-    let mut batch = String::with_capacity(routes.len() * 24);
+    let mut batch = String::with_capacity(routes.len() * 24 + 32);
     for cidr in &routes {
         batch.push_str("del ");
         batch.push_str(cidr);
         batch.push('\n');
     }
+    batch.push_str("dns-prune\n");
 
     // 先移除 state.txt，防止后台守护在清理过程中误判为掉路由而回写；若授权取消/失败再恢复
     save_state(paths, None);
@@ -1356,11 +1563,21 @@ fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> R
     if chnroutes.is_empty() {
         return Err("本地规则库为空".to_string());
     }
+    let phys_ifaces = get_physical_interfaces();
     let custom = load_custom_entries(&paths.custom_file);
-    let (custom_cidrs, _, _) = resolve_custom_entries_to_cidrs(&custom);
+    let split_dns_domains = extract_wildcard_domains(&custom);
+    let dns_servers = get_physical_dns_servers(&phys_ifaces, gw);
+    let (mut custom_cidrs, _, _) = resolve_custom_entries_to_cidrs(&custom, &dns_servers);
+    if !split_dns_domains.is_empty() {
+        for ns in &dns_servers {
+            if ns != gw && is_ip_routed_via_tunnel(ns) {
+                custom_cidrs.push(format!("{}/32", ns));
+            }
+        }
+    }
 
     let corp_entries = load_custom_entries(&paths.corp_file);
-    let (corp_cidrs_raw, _, _) = resolve_custom_entries_to_cidrs(&corp_entries);
+    let (corp_cidrs_raw, _, _) = resolve_custom_entries_to_cidrs(&corp_entries, &[]);
     let corp_cidrs = parse_valid_cidrs(corp_cidrs_raw);
     let corp_iface = detect_vpn_status()
         .corp_interfaces
@@ -1398,6 +1615,7 @@ fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> R
             batch.push('\n');
         }
     }
+    append_split_dns_batch(&mut batch, &split_dns_domains, &dns_servers);
 
     let summary = route_ctl::apply_route_batch_str(&batch)?;
 
@@ -1520,5 +1738,58 @@ pub fn run_autoswitch_daemon(paths: &AppPaths) -> ! {
         if let Some(w) = &watcher {
             w.drain();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_wildcard_custom_entries() {
+        assert_eq!(
+            normalize_wildcard_domain("*.hwwt2.com"),
+            Some("*.hwwt2.com".to_string())
+        );
+        assert_eq!(
+            normalize_wildcard_domain("  *.Sub.Hwwt2.COM  "),
+            Some("*.sub.hwwt2.com".to_string())
+        );
+        assert_eq!(normalize_wildcard_domain("*.localhost"), None);
+        assert_eq!(normalize_wildcard_domain("*."), None);
+        assert_eq!(normalize_wildcard_domain("hwwt2.com"), None);
+
+        let parsed = parse_custom_entries([
+            "*.hwwt2.com",
+            "code.hwwt2.com",
+            "192.168.100.0/24",
+            "*.HWWT2.COM",
+            "invalid*",
+        ]);
+        assert_eq!(
+            parsed,
+            vec!["*.hwwt2.com", "code.hwwt2.com", "192.168.100.0/24"]
+        );
+
+        let wildcards = extract_wildcard_domains(&parsed);
+        assert_eq!(wildcards, vec!["hwwt2.com"]);
+    }
+
+    #[test]
+    fn test_append_split_dns_batch() {
+        let mut batch = String::new();
+        append_split_dns_batch(
+            &mut batch,
+            &["hwwt2.com".to_string(), "corp.local".to_string()],
+            &["192.168.137.1".to_string(), "10.0.0.1".to_string()],
+        );
+        assert_eq!(
+            batch,
+            "dns-prune hwwt2.com corp.local\ndns-add hwwt2.com 192.168.137.1 10.0.0.1\ndns-add corp.local 192.168.137.1 10.0.0.1\n"
+        );
+
+        let mut empty_batch = String::new();
+        append_split_dns_batch(&mut empty_batch, &[], &["192.168.137.1".to_string()]);
+        assert_eq!(empty_batch, "dns-prune\n");
     }
 }

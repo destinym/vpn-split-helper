@@ -776,8 +776,8 @@
         </div>
 
         <div class="field" style="margin-top:12px;">
-          <label for="customRoutes" data-i18n="labelCustomRoutes">自定义直连域名 / IP / 网段（每行一条，开启时自动解析域名并写入 /32 直连）</label>
-          <textarea id="customRoutes" data-i18n-placeholder="customPlaceholder" placeholder="例如：&#10;api.example.com&#10;192.168.100.0/24"></textarea>
+          <label for="customRoutes" data-i18n="labelCustomRoutes">自定义直连域名 / 通配符 DNS / IP / 网段（每行一条，支持 *.example.com 走本地 DNS）</label>
+          <textarea id="customRoutes" data-i18n-placeholder="customPlaceholder" placeholder="例如：&#10;*.corp.example&#10;api.example.com&#10;192.168.100.0/24"></textarea>
           <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px;">
             <button class="btn-soft" onclick="saveCustom()" data-i18n="saveDirect">保存直连规则</button>
           </div>
@@ -904,8 +904,8 @@
         labelPhysIface: "本地物理网卡（自动识别）",
         labelGateway: "本地路由器网关 IP（可手动覆盖）",
         gatewayPlaceholder: "例如 192.168.1.1",
-        labelCustomRoutes: "自定义直连域名 / IP / 网段（每行一条，开启时自动解析域名并写入 /32 直连）",
-        customPlaceholder: "例如：\napi.example.com\n192.168.100.0/24",
+        labelCustomRoutes: "自定义直连域名 / 通配符 DNS / IP / 网段（每行一条，支持 *.example.com 走本地 DNS）",
+        customPlaceholder: "例如：\n*.corp.example\napi.example.com\n192.168.100.0/24",
         saveDirect: "保存直连规则",
         labelCorpIface: "公司内网 VPN 网卡（自动识别，可手动覆盖）",
         corpIfacePlaceholder: "例如 utun9",
@@ -1020,8 +1020,8 @@
         labelPhysIface: "Physical Interface (Auto-detected)",
         labelGateway: "Local Router Gateway IP (Optional override)",
         gatewayPlaceholder: "e.g. 192.168.1.1",
-        labelCustomRoutes: "Custom Direct Domains / IPs / CIDRs (one per line; domains resolve to /32 direct routes)",
-        customPlaceholder: "e.g.\napi.example.com\n192.168.100.0/24",
+        labelCustomRoutes: "Custom Direct Domains / Wildcard DNS / IPs / CIDRs (one per line; *.example.com uses local Split DNS)",
+        customPlaceholder: "e.g.\n*.corp.example\napi.example.com\n192.168.100.0/24",
         saveDirect: "Save Direct Rules",
         labelCorpIface: "Corp Internal VPN Interface (Auto-detected)",
         corpIfacePlaceholder: "e.g. utun9",
