@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.8 (2026-12-07)
+
+### 🔧 Other Changes
+- **release**: enable Apple code signing and notarization (`e6cd4fa`)
+
 ## v0.0.7 (2026-12-07)
 
 ### ✨ Features
