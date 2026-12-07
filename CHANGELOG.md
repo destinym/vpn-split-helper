@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.0.7 (2026-12-07)
+
+### ✨ Features
+- **dns**: support wildcard domain Split DNS via /etc/resolver (`a19defc`)
+
+### 🔧 Other Changes
+- **ci**: automate release changelog generation and GitHub release publishing (`82913bb`)
+
 ## v0.0.6 (2026-12-06)
 
 ### 🔧 Other Changes
