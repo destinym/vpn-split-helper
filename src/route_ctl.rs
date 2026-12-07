@@ -3,7 +3,7 @@ use std::ffi::CString;
 use std::fs;
 use std::io;
 use std::mem::{size_of, zeroed};
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -534,6 +534,57 @@ fn flush_macos_dns_cache() {
         .output();
 }
 
+fn is_fake_ip(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    o[0] == 198 && (o[1] == 18 || o[1] == 19)
+}
+
+fn resolve_domain_ipv4_with_dns(domain: &str, nameservers: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
+    let mut ips = Vec::new();
+    let mut seen = HashSet::new();
+
+    for ns in nameservers {
+        let Ok(out) = Command::new("/usr/bin/dig")
+            .args([
+                &format!("@{}", ns),
+                "+short",
+                "+time=2",
+                "+tries=1",
+                "A",
+                domain,
+            ])
+            .output()
+        else {
+            continue;
+        };
+        if !out.status.success() {
+            continue;
+        }
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if let Ok(ip) = line.trim().parse::<Ipv4Addr>() {
+                if !is_fake_ip(ip) && seen.insert(ip) {
+                    ips.push(ip);
+                }
+            }
+        }
+        if !ips.is_empty() {
+            return ips;
+        }
+    }
+
+    if let Ok(addrs) = (domain, 443).to_socket_addrs() {
+        for addr in addrs {
+            if let SocketAddr::V4(v4) = addr {
+                let ip = *v4.ip();
+                if !is_fake_ip(ip) && seen.insert(ip) {
+                    ips.push(ip);
+                }
+            }
+        }
+    }
+    ips
+}
+
 pub fn apply_route_batch_file(path: &Path) -> Result<String, String> {
     let content =
         fs::read_to_string(path).map_err(|e| format!("读取路由批次文件失败：{}", e))?;
@@ -549,6 +600,7 @@ pub fn apply_route_batch_str(content: &str) -> Result<String, String> {
     let mut ignored_errors = 0usize;
     let mut first_errno: Option<i32> = None;
     let mut dns_changed = false;
+    let mut resolved_lines: Vec<String> = Vec::new();
 
     for raw_line in content.lines() {
         let line = raw_line.trim();
@@ -559,6 +611,43 @@ pub fn apply_route_batch_str(content: &str) -> Result<String, String> {
         let Some(cmd) = parts.next() else {
             continue;
         };
+        if cmd == "resolve-add" {
+            let Some(domain) = parts.next() else { continue };
+            let Some(gw_str) = parts.next() else { continue };
+            if !is_valid_resolver_domain(domain) {
+                continue;
+            }
+            let Ok(gw) = gw_str.parse::<Ipv4Addr>() else {
+                continue;
+            };
+            let nameservers: Vec<Ipv4Addr> = parts
+                .filter_map(|s| s.parse::<Ipv4Addr>().ok())
+                .collect();
+            let ips = resolve_domain_ipv4_with_dns(domain, &nameservers);
+            let mut added_ips = Vec::new();
+            for ip in ips {
+                ops += 1;
+                match sock.add_or_change_route(ip, 32, gw) {
+                    Ok(()) => {
+                        succeeded += 1;
+                        added_ips.push(ip.to_string());
+                    }
+                    Err(errno) => {
+                        if errno == EPERM || errno == EACCES {
+                            return Err("权限不足，需要管理员权限才能修改系统路由表".to_string());
+                        }
+                        if first_errno.is_none() {
+                            first_errno = Some(errno);
+                        }
+                        ignored_errors += 1;
+                    }
+                }
+            }
+            if !added_ips.is_empty() {
+                resolved_lines.push(format!("resolved:{}={}", domain, added_ips.join(",")));
+            }
+            continue;
+        }
         let res = match cmd {
             "del" => {
                 let Some(cidr) = parts.next() else { continue };
@@ -649,10 +738,15 @@ pub fn apply_route_batch_str(content: &str) -> Result<String, String> {
     }
 
     let elapsed_ms = start.elapsed().as_millis();
-    Ok(format!(
+    let mut out = format!(
         "ops={} ok={} ignored={} elapsed_ms={}",
         ops, succeeded, ignored_errors, elapsed_ms
-    ))
+    );
+    for line in resolved_lines {
+        out.push('\n');
+        out.push_str(&line);
+    }
+    Ok(out)
 }
 
 /// 阻塞监听 macOS PF_ROUTE 内核事件（切网、DHCP 变更、接口上下线、路由变动），

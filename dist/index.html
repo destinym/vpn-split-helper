@@ -941,7 +941,9 @@
         busyDaemonOn: "正在请求管理员权限并安装「切网自动切换」后台守护...",
         busyUpdateList: "正在在线下载最新国内 IP 规则库...",
         savedCustom: "已保存 {count} 条自定义直连规则",
+        savedCustomActive: "已保存 {count} 条自定义直连规则，请点击「重新写入路由」使其立即生效",
         savedCorp: "已保存 {count} 条公司内网 VPN 规则",
+        savedCorpActive: "已保存 {count} 条公司内网 VPN 规则，请点击「重新写入路由」使其立即生效",
         testingTarget: "正在检测 {target} 的路由去向与 Ping 延迟...",
         outIface: "出口网卡",
         nextHop: "下一跳网关",
@@ -1057,7 +1059,9 @@
         busyDaemonOn: "Requesting admin privileges to install auto-switch daemon...",
         busyUpdateList: "Downloading latest China IP route list...",
         savedCustom: "Saved {count} custom direct rules",
+        savedCustomActive: "Saved {count} custom direct rules — click \"Re-apply Routes\" to take effect",
         savedCorp: "Saved {count} corp VPN rules",
+        savedCorpActive: "Saved {count} corp VPN rules — click \"Re-apply Routes\" to take effect",
         testingTarget: "Checking route and latency for {target}...",
         outIface: "Interface",
         nextHop: "Gateway",
@@ -1630,7 +1634,8 @@
       if (data.ok) {
         document.getElementById("customRoutes").value = data.custom_routes.join("\n");
         document.getElementById("customRoutes").dataset.dirty = "";
-        showToast(t("savedCustom", { count: data.custom_routes.length }), "success");
+        const key = lastStatus?.enabled ? "savedCustomActive" : "savedCustom";
+        showToast(t(key, { count: data.custom_routes.length }), "success");
       }
     }
 
@@ -1639,7 +1644,8 @@
       if (data.ok) {
         document.getElementById("corpRoutes").value = data.corp_routes.join("\n");
         document.getElementById("corpRoutes").dataset.dirty = "";
-        showToast(t("savedCorp", { count: data.corp_routes.length }), "success");
+        const key = lastStatus?.enabled ? "savedCorpActive" : "savedCorp";
+        showToast(t(key, { count: data.corp_routes.length }), "success");
       }
     }
 

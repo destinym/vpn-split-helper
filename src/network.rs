@@ -387,6 +387,56 @@ fn load_custom_entries(path: &Path) -> Vec<String> {
     }
 }
 
+fn is_fake_ip(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    o[0] == 198 && (o[1] == 18 || o[1] == 19)
+}
+
+fn has_domain_entries(entries: &[String]) -> bool {
+    entries
+        .iter()
+        .any(|e| e.starts_with("*.") || normalize_cidr(e).is_none())
+}
+
+fn append_resolve_add_batch(
+    batch: &mut String,
+    domains: &[String],
+    gw: &str,
+    dns_servers: &[String],
+) {
+    for domain in domains {
+        batch.push_str("resolve-add ");
+        batch.push_str(domain);
+        batch.push(' ');
+        batch.push_str(gw);
+        for ns in dns_servers {
+            batch.push(' ');
+            batch.push_str(ns);
+        }
+        batch.push('\n');
+    }
+}
+
+fn parse_resolved_batch_output(output: &str) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    for line in output.lines() {
+        let Some(rest) = line.trim().strip_prefix("resolved:") else {
+            continue;
+        };
+        let Some((domain, ips_str)) = rest.split_once('=') else {
+            continue;
+        };
+        let ips: Vec<String> = ips_str
+            .split(',')
+            .filter_map(|s| s.trim().parse::<Ipv4Addr>().ok().map(|ip| ip.to_string()))
+            .collect();
+        if !domain.is_empty() && !ips.is_empty() {
+            out.push((domain.to_string(), ips));
+        }
+    }
+    out
+}
+
 fn resolve_custom_entries_to_cidrs(
     entries: &[String],
     fallback_dns: &[String],
@@ -409,7 +459,11 @@ fn resolve_custom_entries_to_cidrs(
         if let Ok(addrs) = (entry.as_str(), 443).to_socket_addrs() {
             for addr in addrs {
                 if let SocketAddr::V4(v4) = addr {
-                    let ip_s = v4.ip().to_string();
+                    let ip = *v4.ip();
+                    if is_fake_ip(ip) {
+                        continue;
+                    }
+                    let ip_s = ip.to_string();
                     if seen_ip.insert(ip_s.clone()) {
                         ips.push(ip_s);
                     }
@@ -418,6 +472,9 @@ fn resolve_custom_entries_to_cidrs(
         }
         if ips.is_empty() && !fallback_dns.is_empty() {
             for ip_s in resolve_domain_via_dns(entry, fallback_dns) {
+                if ip_s.parse::<Ipv4Addr>().map(is_fake_ip).unwrap_or(false) {
+                    continue;
+                }
                 if seen_ip.insert(ip_s.clone()) {
                     ips.push(ip_s);
                 }
@@ -1044,12 +1101,13 @@ pub fn enable_split(
     };
     let split_dns_domains = extract_wildcard_domains(&custom);
     let dns_servers = get_physical_dns_servers(&phys_ifaces, &gw);
-    let (mut custom_cidrs, resolved_notes, mut failed_domains) =
+    let (mut custom_cidrs, mut resolved_notes, custom_failed) =
         resolve_custom_entries_to_cidrs(&custom, &dns_servers);
-    if !split_dns_domains.is_empty() {
+    if has_domain_entries(&custom) {
         for ns in &dns_servers {
-            if ns != &gw && is_ip_routed_via_tunnel(ns) {
-                custom_cidrs.push(format!("{}/32", ns));
+            let ns_cidr = format!("{}/32", ns);
+            if ns != &gw && (is_ip_routed_via_tunnel(ns) || check_route_active(&ns_cidr, &gw)) {
+                custom_cidrs.push(ns_cidr);
             }
         }
     }
@@ -1060,7 +1118,6 @@ pub fn enable_split(
     };
     let (corp_cidrs_raw, corp_notes, corp_failed) =
         resolve_custom_entries_to_cidrs(&corp_entries, &[]);
-    failed_domains.extend(corp_failed);
     let corp_cidrs = parse_valid_cidrs(corp_cidrs_raw);
 
     let corp_iface = corp_iface_opt
@@ -1077,11 +1134,12 @@ pub fn enable_split(
     }
 
     let corp_set: HashSet<String> = corp_cidrs.iter().cloned().collect();
-    let direct_routes: Vec<String> = parse_valid_cidrs(chnroutes.into_iter().chain(custom_cidrs))
-        .into_iter()
-        .filter(|cidr| !corp_set.contains(cidr))
-        .collect();
-    if direct_routes.is_empty() && corp_cidrs.is_empty() {
+    let mut direct_routes: Vec<String> =
+        parse_valid_cidrs(chnroutes.into_iter().chain(custom_cidrs))
+            .into_iter()
+            .filter(|cidr| !corp_set.contains(cidr))
+            .collect();
+    if direct_routes.is_empty() && corp_cidrs.is_empty() && custom_failed.is_empty() {
         return Err("没有可写入的有效网段".to_string());
     }
 
@@ -1111,8 +1169,31 @@ pub fn enable_split(
         batch.push('\n');
     }
     append_split_dns_batch(&mut batch, &split_dns_domains, &dns_servers);
+    append_resolve_add_batch(&mut batch, &custom_failed, &gw, &dns_servers);
 
-    run_admin_route_batch(&batch)?;
+    let batch_output = run_admin_route_batch(&batch)?;
+    let late_resolved = parse_resolved_batch_output(&batch_output);
+    let mut late_resolved_domains = HashSet::new();
+    let mut late_cidrs = Vec::new();
+    for (domain, ips) in late_resolved {
+        late_resolved_domains.insert(domain.clone());
+        for ip in &ips {
+            late_cidrs.push(format!("{}/32", ip));
+        }
+        resolved_notes.push(format!("{} → {}", domain, ips.join(", ")));
+    }
+    if !late_cidrs.is_empty() {
+        direct_routes = parse_valid_cidrs(direct_routes.into_iter().chain(late_cidrs))
+            .into_iter()
+            .filter(|cidr| !corp_set.contains(cidr))
+            .collect();
+    }
+
+    let mut failed_domains: Vec<String> = custom_failed
+        .into_iter()
+        .filter(|d| !late_resolved_domains.contains(d))
+        .collect();
+    failed_domains.extend(corp_failed);
 
     let all_saved_routes = parse_valid_cidrs(
         direct_routes
@@ -1579,11 +1660,13 @@ fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> R
     let custom = load_custom_entries(&paths.custom_file);
     let split_dns_domains = extract_wildcard_domains(&custom);
     let dns_servers = get_physical_dns_servers(&phys_ifaces, gw);
-    let (mut custom_cidrs, _, _) = resolve_custom_entries_to_cidrs(&custom, &dns_servers);
-    if !split_dns_domains.is_empty() {
+    let (mut custom_cidrs, _, custom_failed) =
+        resolve_custom_entries_to_cidrs(&custom, &dns_servers);
+    if has_domain_entries(&custom) {
         for ns in &dns_servers {
-            if ns != gw && is_ip_routed_via_tunnel(ns) {
-                custom_cidrs.push(format!("{}/32", ns));
+            let ns_cidr = format!("{}/32", ns);
+            if ns != gw && (is_ip_routed_via_tunnel(ns) || check_route_active(&ns_cidr, gw)) {
+                custom_cidrs.push(ns_cidr);
             }
         }
     }
@@ -1598,10 +1681,11 @@ fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> R
         .unwrap_or_default();
 
     let corp_set: HashSet<String> = corp_cidrs.iter().cloned().collect();
-    let direct_routes: Vec<String> = parse_valid_cidrs(chnroutes.into_iter().chain(custom_cidrs))
-        .into_iter()
-        .filter(|cidr| !corp_set.contains(cidr))
-        .collect();
+    let mut direct_routes: Vec<String> =
+        parse_valid_cidrs(chnroutes.into_iter().chain(custom_cidrs))
+            .into_iter()
+            .filter(|cidr| !corp_set.contains(cidr))
+            .collect();
 
     let mut batch = String::with_capacity((old.routes.len() + direct_routes.len() + corp_cidrs.len()) * 32);
     if old.gateway != gw {
@@ -1628,8 +1712,19 @@ fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> R
         }
     }
     append_split_dns_batch(&mut batch, &split_dns_domains, &dns_servers);
+    append_resolve_add_batch(&mut batch, &custom_failed, gw, &dns_servers);
 
     let summary = route_ctl::apply_route_batch_str(&batch)?;
+    let late_cidrs: Vec<String> = parse_resolved_batch_output(&summary)
+        .into_iter()
+        .flat_map(|(_, ips)| ips.into_iter().map(|ip| format!("{}/32", ip)))
+        .collect();
+    if !late_cidrs.is_empty() {
+        direct_routes = parse_valid_cidrs(direct_routes.into_iter().chain(late_cidrs))
+            .into_iter()
+            .filter(|cidr| !corp_set.contains(cidr))
+            .collect();
+    }
 
     let all_saved_routes = parse_valid_cidrs(
         direct_routes
@@ -1809,5 +1904,41 @@ mod tests {
     fn test_bundled_chnroute_valid() {
         let cidrs = parse_valid_cidrs(BUNDLED_CHNROUTE.lines());
         assert!(cidrs.len() > 1000, "bundled chnroute should have >1000 CIDRs, got {}", cidrs.len());
+    }
+
+    #[test]
+    fn test_is_fake_ip() {
+        assert!(is_fake_ip(Ipv4Addr::new(198, 18, 0, 1)));
+        assert!(is_fake_ip(Ipv4Addr::new(198, 19, 255, 254)));
+        assert!(!is_fake_ip(Ipv4Addr::new(172, 31, 9, 100)));
+        assert!(!is_fake_ip(Ipv4Addr::new(198, 20, 0, 1)));
+    }
+
+    #[test]
+    fn test_parse_resolved_batch_output() {
+        let out = "ops=10 ok=10 ignored=0 elapsed_ms=12\nresolved:code.hwwt2.com=172.31.9.100,172.31.9.101\nresolved:bad.local=not-an-ip\n";
+        let parsed = parse_resolved_batch_output(out);
+        assert_eq!(
+            parsed,
+            vec![(
+                "code.hwwt2.com".to_string(),
+                vec!["172.31.9.100".to_string(), "172.31.9.101".to_string()]
+            )]
+        );
+    }
+
+    #[test]
+    fn test_append_resolve_add_batch() {
+        let mut batch = String::new();
+        append_resolve_add_batch(
+            &mut batch,
+            &["code.hwwt2.com".to_string()],
+            "172.30.212.1",
+            &["172.31.88.15".to_string()],
+        );
+        assert_eq!(
+            batch,
+            "resolve-add code.hwwt2.com 172.30.212.1 172.31.88.15\n"
+        );
     }
 }
