@@ -1,7 +1,11 @@
 [package]
-name = "chnroute-gui"
+name = "vpn-split-helper"
 version = "0.0.9"
 edition = "2021"
+
+[[bin]]
+name = "VPNSplitHelper"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
