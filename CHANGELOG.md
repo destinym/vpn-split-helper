@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.0.9 (2026-12-07)
+
+### ✨ Features
+- **rules**: bundle default China IP list and fix outer VPN private IP label (`fc4939b`)
+
+### 🐛 Bug Fixes
+- **dns**: resolve custom direct domains after DNS route apply and filter fake IPs (`a097da1`)
+
+### 🔧 Other Changes
+- **app**: rename crate to vpn-split-helper and binary to VPNSplitHelper (`f036246`)
+
 ## v0.0.8 (2026-12-07)
 
 ### 🔧 Other Changes
