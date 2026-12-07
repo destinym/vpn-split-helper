@@ -1,46 +1,91 @@
-# VPN 分流助手 / VPN Split Helper
+<div align="center">
 
-Lightweight macOS native split-tunneling utility built with **Tauri 2 + Rust**, powered by direct macOS `PF_ROUTE` kernel sockets.
+# VPN Split Helper
 
-轻量级 macOS 路由分流工具，基于 **Tauri 2 + Rust** 构建，直接通过 macOS `PF_ROUTE` 内核 socket 批量操作路由表，毫秒级完成 7,000+ 条规则的开启与还原。
+**Lightweight macOS native split-tunneling utility built with Tauri 2 + Rust**
 
-## Features / 核心特性
+[![Latest Release](https://img.shields.io/github/v/release/destinym/vpn-split-helper?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%2F%20Intel)-lightgrey?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
+[![Apple Notarized](https://img.shields.io/badge/Apple-Signed%20%26%20Notarized-success?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](https://opensource.org/licenses/MIT)
 
-- **Three-way Traffic Splitting / 三路智能分流**
-  - China domestic IPs & custom direct domains → Local physical gateway (`en0`)
-  - Global traffic → Outer VPN tunnel (`utun*`)
-  - Custom corporate / internal domains & CIDRs → Corporate Zero-Trust / Internal VPN interface (`utun*`)
-- **Millisecond Route Apply & Restore / 毫秒级开关**
-  - Uses macOS `PF_ROUTE` raw socket in a single elevated process instead of spawning thousands of `/sbin/route` subprocesses.
-- **Event-Driven Auto-Switch Daemon / 切网自动切换（后台守护）**
-  - Optional `LaunchDaemon` listens to kernel `PF_ROUTE` events via `poll()` (0% idle CPU) and automatically switches routes without password prompts when changing Wi-Fi / hotspot or waking from sleep.
-- **Route Verification & Latency Test / 分流验证 & 测速**
-  - One-click batch check showing resolved IP, route mode, egress interface, and ICMP/TCP latency.
-- **In-App Auto-Updater & i18n / 应用内自动更新 & 中英双语**
-  - Built-in Tauri 2 updater with Ed25519 signature verification, real-time download progress, and Chinese / English UI switcher.
+**English** | [简体中文](./README_CN.md)
 
-## Download / 下载安装
+</div>
 
-Download the latest `.dmg` from [GitHub Releases](https://github.com/destinym/vpn-split-helper/releases/latest):
+---
 
-- **Apple Silicon (M1–M4)**: `VPNSplitHelper_*_aarch64.dmg`
-- **Intel Mac**: `VPNSplitHelper_*_x64.dmg`
+**VPN Split Helper** solves the classic macOS VPN dilemma: slow domestic websites when connected to a global VPN, or routing conflicts when running both an external VPN and a corporate Zero-Trust / internal VPN at the same time.
 
-> **macOS First Launch / 首次打开提示**：由于目前尚未进行 Apple 公证，如果安装后提示「已损坏，无法打开」或「无法验证开发者」，将应用拖入 `Applications` 后执行以下命令即可：
-> ```bash
-> xattr -cr /Applications/VPNSplitHelper.app
-> ```
+Powered directly by macOS `PF_ROUTE` kernel raw sockets, it applies and restores **7,400+ routing rules in milliseconds** — packaged in a tiny ~7.5 MB native app with zero bloat.
 
-## Build from Source / 本地构建
+## ✨ Key Features
+
+- **Three-Way Intelligent Traffic Splitting**
+  - **Direct (Local Physical Gateway `en0`)**: 7,400+ China domestic IP CIDRs (`chnroute`) + custom direct domains.
+  - **Global VPN (`utun*`)**: International & default traffic routed smoothly through your outer VPN tunnel.
+  - **Corporate / Internal VPN (`utun*`)**: Custom internal domains and CIDRs routed cleanly to your company Zero-Trust / enterprise VPN interface without conflicts.
+- **Wildcard Split DNS (`/etc/resolver`)**
+  - Native macOS `/etc/resolver` integration for wildcard domain matching (e.g., `*.corp.internal`), ensuring internal services resolve through corporate DNS while keeping normal queries fast.
+- **Millisecond Route Apply & Restore**
+  - Communicates directly with the macOS kernel via `PF_ROUTE` raw sockets in a single elevated process, instead of spawning thousands of slow `/sbin/route` subprocesses.
+- **Event-Driven Auto-Switch Daemon (0% Idle CPU)**
+  - Optional `LaunchDaemon` monitors kernel `PF_ROUTE` network events via `poll()`. Automatically reapplies or switches routes silently (no password prompts) when switching Wi-Fi, tethering to a hotspot, or waking from sleep.
+- **One-Click Route Verification & Latency Test**
+  - Built-in batch diagnostics displaying resolved IP, matched route mode, egress interface, and ICMP/TCP latency at a glance.
+- **Apple Signed & Notarized + In-App Auto-Updater**
+  - Signed with Developer ID and notarized by Apple for seamless out-of-the-box launch.
+  - Built-in Tauri 2 updater with Ed25519 signature verification, real-time download progress, native menu bar status badge, and Chinese / English UI switcher.
+
+## 📦 Download & Install
+
+Download the latest `.dmg` installer from [GitHub Releases](https://github.com/destinym/vpn-split-helper/releases/latest):
+
+| Architecture | Package |
+| :--- | :--- |
+| **Apple Silicon (M1 – M4)** | `VPNSplitHelper_*_aarch64.dmg` |
+| **Intel Mac** | `VPNSplitHelper_*_x64.dmg` |
+
+1. Open the downloaded `.dmg` and drag **VPNSplitHelper** into your `Applications` folder.
+2. Launch the app directly — starting from `v0.0.8`, releases are **Apple code-signed and notarized**, so no Gatekeeper workarounds are required.
+
+> **Note for older builds (`< v0.0.8`) or self-built unsigned binaries**: If macOS reports the app cannot be verified, run `xattr -cr /Applications/VPNSplitHelper.app` after moving it to `Applications`.
+
+## 🛠️ Build from Source
+
+### Prerequisites
+- macOS with Xcode Command Line Tools
+- [Rust](https://www.rust-lang.org/tools/install) (stable toolchain)
+- Tauri CLI (`cargo install tauri-cli`)
+
+### Commands
 
 ```bash
 # Run unit tests
 cargo test
 
-# Build macOS .app bundle
+# Build macOS .app bundle locally (ad-hoc signed)
 PATH="/usr/bin:$PATH" APPLE_SIGNING_IDENTITY="-" cargo tauri build --bundles app
 ```
 
-## License
+## 📋 Changelog
 
-MIT
+See [CHANGELOG.md](./CHANGELOG.md) for the full release history.
+
+## 💬 WeChat Support Group
+
+Have questions, feedback, or feature ideas? Scan the QR code below to join the **VPN Split Helper WeChat Group** (if the 7-day QR code has expired, feel free to open a [GitHub Issue](https://github.com/destinym/vpn-split-helper/issues) for a fresh link):
+
+<img src="./assets/wechat-group.jpg" alt="WeChat Support Group" width="220" />
+
+## ☕ Buy Me a Coffee
+
+If **VPN Split Helper** saves you time and makes your daily workflow smoother, feel free to buy me a coffee! Your support helps cover the Apple Developer Program fee (for code signing & notarization) and motivates continued maintenance.
+
+| WeChat Pay (微信支付) | Alipay (支付宝) |
+| :---: | :---: |
+| <img src="./assets/wechat-pay.jpg" alt="WeChat Pay" width="220" /> | <img src="./assets/alipay.jpg" alt="Alipay" width="220" /> |
+
+## 📄 License
+
+This project is licensed under the [MIT License](https://opensource.org/licenses/MIT).
