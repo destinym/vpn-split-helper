@@ -1,0 +1,40 @@
+# Changelog
+
+## v0.0.6 (2026-12-06)
+
+### 🔧 Other Changes
+- **ui**: hide version number from home page footer (`b1ab007`)
+
+## v0.0.5 (2026-12-06)
+
+### ✨ Features
+- **ui**: move update indicator to bottom-left status pill and sync macOS menu bar badge (v0.0.5) (`409738c`)
+
+## v0.0.4 (2026-12-06)
+
+### 🐛 Bug Fixes
+- **ui**: remove raw markdown heading from update banner and align action button (v0.0.4) (`8bd0edc`)
+
+## v0.0.3 (2026-12-06)
+
+### ✨ Features
+- **updater**: add update modal with real-time download progress, native menu bar, and bilingual README (v0.0.3) (`9db11a8`)
+
+## v0.0.2 (2026-12-06)
+
+### ✨ Features
+- **i18n**: add Chinese/English i18n switcher and generic placeholders (`91733a1`)
+
+### 🔧 Other Changes
+- use ASCII productName for clean DMG and Tauri latest.json updater generation (v0.0.2) (`088ee15`)
+
+## v0.0.1 (2026-12-05)
+
+### ✨ Features
+- migrate to Tauri 2, PF_ROUTE batch engine, corp VPN rules, auto-switch daemon and release workflow (`fac3e48`)
+
+### 🐛 Bug Fixes
+- **ci**: avoid passing empty APPLE_CERTIFICATE env var when secret is unset (`eea08d8`)
+
+### 🔧 Other Changes
+- Initial commit: chnroute-rs macOS split-tunneling GUI (`66441f7`)
