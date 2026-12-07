@@ -19,6 +19,8 @@ extern "C" {
     fn chown(path: *const core::ffi::c_char, owner: u32, group: u32) -> i32;
 }
 
+const BUNDLED_CHNROUTE: &str = include_str!("../data/chnroute.txt");
+
 const CHNROUTE_SOURCES: &[(&str, &str)] = &[
     (
         "17mon/china_ip_list",
@@ -63,7 +65,11 @@ impl AppPaths {
         let _ = fs::create_dir_all(&data_dir);
         let chnroute_file = data_dir.join("chnroute.txt");
 
-        if !chnroute_file.exists() {
+        let needs_seed = !chnroute_file.exists()
+            || fs::metadata(&chnroute_file)
+                .map(|m| m.len() == 0)
+                .unwrap_or(true);
+        if needs_seed {
             let candidates = [
                 env::current_exe()
                     .ok()
@@ -71,11 +77,15 @@ impl AppPaths {
                 Some(PathBuf::from("data/chnroute.txt")),
                 Some(PathBuf::from("../chnroute-gui/data/chnroute.txt")),
             ];
+            let mut copied = false;
             for cand in candidates.into_iter().flatten() {
-                if cand.exists() {
-                    let _ = fs::copy(&cand, &chnroute_file);
+                if cand.exists() && fs::copy(&cand, &chnroute_file).is_ok() {
+                    copied = true;
                     break;
                 }
+            }
+            if !copied {
+                let _ = fs::write(&chnroute_file, BUNDLED_CHNROUTE);
             }
         }
 
@@ -1395,7 +1405,9 @@ pub fn test_route_json(raw_target: &str) -> String {
         .parse::<Ipv4Addr>()
         .map(|ip| ip.is_private())
         .unwrap_or(false);
-    let is_corp_iface = is_vpn && detect_vpn_status().corp_interfaces.contains(&iface);
+    let vpn_status = detect_vpn_status();
+    let is_corp_iface = is_vpn && vpn_status.corp_interfaces.contains(&iface);
+    let is_outer_vpn_iface = is_vpn && vpn_status.interfaces.contains(&iface);
     let matched = if mask.is_empty() {
         dest
     } else {
@@ -1418,7 +1430,7 @@ pub fn test_route_json(raw_target: &str) -> String {
         None => "null".to_string(),
     };
 
-    let (mode, mode_label) = if is_corp_iface || (is_vpn && is_private) {
+    let (mode, mode_label) = if is_corp_iface || (is_vpn && is_private && !is_outer_vpn_iface) {
         ("corp", "公司内网 VPN")
     } else if is_vpn {
         ("vpn", "走 VPN 隧道")
@@ -1791,5 +1803,11 @@ mod tests {
         let mut empty_batch = String::new();
         append_split_dns_batch(&mut empty_batch, &[], &["192.168.137.1".to_string()]);
         assert_eq!(empty_batch, "dns-prune\n");
+    }
+
+    #[test]
+    fn test_bundled_chnroute_valid() {
+        let cidrs = parse_valid_cidrs(BUNDLED_CHNROUTE.lines());
+        assert!(cidrs.len() > 1000, "bundled chnroute should have >1000 CIDRs, got {}", cidrs.len());
     }
 }
