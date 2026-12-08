@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.12 (2026-12-08)
+
+### ✨ Features
+- **updater**: auto-popup update modal on new version and use red badge (`85b3876`)
+
 ## v0.0.11 (2026-12-08)
 
 ### ✨ Features
