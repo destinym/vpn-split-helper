@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.11 (2026-12-08)
+
+### ✨ Features
+- **routes**: add one-click Save & Apply and auto-prune removed routes (`c042aee`)
+
 ## v0.0.10 (2026-12-08)
 
 ### 🐛 Bug Fixes
