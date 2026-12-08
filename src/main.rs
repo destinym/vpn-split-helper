@@ -4,12 +4,11 @@ mod network;
 mod route_ctl;
 
 use network::{
-    build_status_json, disable_split, enable_split, extract_json_string,
-    extract_json_string_array, install_daemon, json_escape, json_string_array,
+    build_status_json, disable_split, enable_split, install_daemon, json_escape, json_string_array,
     run_autoswitch_daemon, save_corp_routes, save_custom_routes, save_test_targets,
     test_route_json, uninstall_daemon, update_chnroute_list, AppPaths,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -39,15 +38,35 @@ struct UpdateProgress {
     total: Option<u64>,
 }
 
+#[derive(Deserialize)]
+struct IpcRequest {
+    action: String,
+    #[serde(default)]
+    gateway: Option<String>,
+    #[serde(default)]
+    custom_routes: Option<Vec<String>>,
+    #[serde(default)]
+    corp_routes: Option<Vec<String>>,
+    #[serde(default)]
+    corp_interface: Option<String>,
+    #[serde(default)]
+    targets: Option<Vec<String>>,
+    #[serde(default)]
+    target: Option<String>,
+}
+
 fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
-    let action = extract_json_string(body, "action").unwrap_or_default();
-    match action.as_str() {
+    let req: IpcRequest = match serde_json::from_str(body) {
+        Ok(r) => r,
+        Err(_) => return "{\"ok\":false,\"message\":\"请求格式无效\"}".to_string(),
+    };
+    match req.action.as_str() {
         "status" => build_status_json(paths),
         "enable" => {
-            let gw = extract_json_string(body, "gateway").unwrap_or_default();
-            let custom = extract_json_string_array(body, "custom_routes");
-            let corp = extract_json_string_array(body, "corp_routes");
-            let corp_iface = extract_json_string(body, "corp_interface");
+            let gw = req.gateway.unwrap_or_default();
+            let custom = req.custom_routes;
+            let corp = req.corp_routes;
+            let corp_iface = req.corp_interface;
             let res = {
                 let _g = op_lock.lock().unwrap();
                 enable_split(paths, &gw, custom, corp, corp_iface)
@@ -100,7 +119,7 @@ fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
             )
         }
         "save_custom" => {
-            let list = extract_json_string_array(body, "custom_routes").unwrap_or_default();
+            let list = req.custom_routes.unwrap_or_default();
             let saved = save_custom_routes(paths, &list);
             format!(
                 "{{\"ok\":true,\"custom_routes\":{}}}",
@@ -108,7 +127,7 @@ fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
             )
         }
         "save_corp" => {
-            let list = extract_json_string_array(body, "corp_routes").unwrap_or_default();
+            let list = req.corp_routes.unwrap_or_default();
             let saved = save_corp_routes(paths, &list);
             format!(
                 "{{\"ok\":true,\"corp_routes\":{}}}",
@@ -116,7 +135,7 @@ fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
             )
         }
         "save_targets" => {
-            let list = extract_json_string_array(body, "targets").unwrap_or_default();
+            let list = req.targets.unwrap_or_default();
             let saved = save_test_targets(paths, &list);
             format!(
                 "{{\"ok\":true,\"test_targets\":{}}}",
@@ -124,7 +143,7 @@ fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
             )
         }
         "test_route" => {
-            let target = extract_json_string(body, "target").unwrap_or_default();
+            let target = req.target.unwrap_or_default();
             test_route_json(&target)
         }
         "install_daemon" => {
@@ -204,11 +223,12 @@ async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("仅支持打开 http/https 链接".to_string());
+    const ALLOWED_PREFIX: &str = "https://github.com/destinym/vpn-split-helper/";
+    if url != RELEASES_URL && !url.starts_with(ALLOWED_PREFIX) {
+        return Err("仅允许打开项目官方 GitHub 页面".to_string());
     }
     Command::new("/usr/bin/open")
-        .arg(&url)
+        .args(["--", &url])
         .spawn()
         .map_err(|e| format!("打开链接失败：{}", e))?;
     Ok(())
@@ -270,7 +290,16 @@ fn main() {
                 eprintln!("缺少路由批次文件路径");
                 std::process::exit(2);
             };
-            match route_ctl::apply_route_batch_file(Path::new(&batch_file)) {
+            let mut expected_sha256: Option<String> = None;
+            while let Some(flag) = args.next() {
+                if flag == "--sha256" {
+                    expected_sha256 = args.next();
+                }
+            }
+            match route_ctl::apply_route_batch_file(
+                Path::new(&batch_file),
+                expected_sha256.as_deref(),
+            ) {
                 Ok(summary) => {
                     println!("{}", summary);
                     std::process::exit(0);

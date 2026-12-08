@@ -673,15 +673,15 @@
           <div class="hero-title">
             <span data-i18n="appTitle">VPN 分流助手</span>
             <span id="statusPill" class="status-pill"><span class="pulse-dot"></span><span data-i18n="detecting">检测中</span></span>
-            <button id="langToggleBtn" class="link-btn" style="font-size:11px; border:1px solid var(--border); padding:1px 6px; border-radius:6px;" onclick="toggleLang()">EN</button>
+            <button id="langToggleBtn" class="link-btn" style="font-size:11px; border:1px solid var(--border); padding:1px 6px; border-radius:6px;">EN</button>
           </div>
           <div id="heroSub" class="hero-sub" data-i18n="heroLoading">正在读取本机路由与网络状态...</div>
         </div>
       </div>
 
       <div class="hero-actions">
-        <button id="mainToggleBtn" class="btn-hero-on" onclick="toggleSplit()" data-i18n="enableSplit">开启分流</button>
-        <button id="refreshBtn" class="btn-hero-icon" data-i18n-title="refreshTitle" title="刷新网络状态" onclick="refreshStatus()">↻</button>
+        <button id="mainToggleBtn" class="btn-hero-on" data-i18n="enableSplit">开启分流</button>
+        <button id="refreshBtn" class="btn-hero-icon" data-i18n-title="refreshTitle" title="刷新网络状态">↻</button>
       </div>
     </section>
 
@@ -711,7 +711,7 @@
       <div class="stat-card">
         <div class="stat-label">
           <span data-i18n="cardRulesTitle">国内 IP 规则库</span>
-          <button id="updateBtn" class="link-btn" onclick="updateList()" data-i18n="updateRules">更新规则</button>
+          <button id="updateBtn" class="link-btn" data-i18n="updateRules">更新规则</button>
         </div>
         <div id="statRules" class="stat-value">--</div>
         <div id="statRulesTime" class="stat-sub">--</div>
@@ -725,20 +725,20 @@
         <span id="daemonBadge" class="status-pill" style="font-size:11px; padding:2px 8px;" data-i18n="statusOff">未开启</span>
         <span id="daemonDesc" style="font-size:12px; color:var(--muted);" data-i18n="daemonDescOff">开启后切换 Wi-Fi / 热点或唤醒时自动免密更新路由</span>
       </div>
-      <button id="daemonToggleBtn" class="btn-soft" style="white-space:nowrap;" onclick="toggleDaemon()" data-i18n="daemonBtnEnable">开启自动切换</button>
+      <button id="daemonToggleBtn" class="btn-soft" style="white-space:nowrap;" data-i18n="daemonBtnEnable">开启自动切换</button>
     </section>
 
     <!-- 分流验证与测速 -->
     <section class="card">
       <div class="card-header">
         <h2 data-i18n="verifyTitle">分流效果验证 &amp; Ping 测速</h2>
-        <button id="batchBtn" class="btn-primary-sm" onclick="runBatchTest()" data-i18n="batchTest">一键批量检测</button>
+        <button id="batchBtn" class="btn-primary-sm" data-i18n="batchTest">一键批量检测</button>
       </div>
 
       <div class="test-bar">
-        <input id="testInput" type="text" data-i18n-placeholder="testPlaceholder" placeholder="输入任意域名或 IP（如 baidu.com / google.com / 内网域名）" onkeydown="if(event.key==='Enter') testRoute()" />
-        <button id="testBtn" class="btn-soft" style="white-space:nowrap;" onclick="testRoute()" data-i18n="query">查询</button>
-        <button id="addTargetBtn" class="btn-soft" style="white-space:nowrap;" data-i18n-title="addTargetTitle" title="添加到下方检测列表" onclick="addTestTarget()" data-i18n="addTarget">+ 添加</button>
+        <input id="testInput" type="text" data-i18n-placeholder="testPlaceholder" placeholder="输入任意域名或 IP（如 baidu.com / google.com / 内网域名）" />
+        <button id="testBtn" class="btn-soft" style="white-space:nowrap;" data-i18n="query">查询</button>
+        <button id="addTargetBtn" class="btn-soft" style="white-space:nowrap;" data-i18n-title="addTargetTitle" title="添加到下方检测列表" data-i18n="addTarget">+ 添加</button>
       </div>
 
       <div id="chipsContainer" class="chips"></div>
@@ -767,7 +767,7 @@
         <div class="grid-2">
           <div class="field">
             <label for="ifaceSelect" data-i18n="labelPhysIface">本地物理网卡（自动识别）</label>
-            <select id="ifaceSelect" onchange="onIfaceChange()"></select>
+            <select id="ifaceSelect"></select>
           </div>
           <div class="field">
             <label for="gatewayInput" data-i18n="labelGateway">本地路由器网关 IP（可手动覆盖）</label>
@@ -779,7 +779,7 @@
           <label for="customRoutes" data-i18n="labelCustomRoutes">自定义直连域名 / 通配符 DNS / IP / 网段（每行一条，支持 *.example.com 走本地 DNS）</label>
           <textarea id="customRoutes" data-i18n-placeholder="customPlaceholder" placeholder="例如：&#10;*.corp.example&#10;api.example.com&#10;192.168.100.0/24"></textarea>
           <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px;">
-            <button class="btn-soft" onclick="saveCustom()" data-i18n="saveDirect">保存直连规则</button>
+            <button id="saveCustomBtn" class="btn-soft" data-i18n="saveDirect">保存直连规则</button>
           </div>
         </div>
 
@@ -798,8 +798,8 @@
           <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
             <span style="font-size:12px; color:var(--muted);" data-i18n="reapplyHint">修改网关或任意规则后，点击「重新写入路由」或重新开启分流即可生效</span>
             <div style="display:flex; gap:8px;">
-              <button class="btn-soft" onclick="saveCorp()" data-i18n="saveCorp">保存内网规则</button>
-              <button class="btn-soft" onclick="forceReapply()" data-i18n="reapplyRoutes">重新写入路由</button>
+              <button id="saveCorpBtn" class="btn-soft" data-i18n="saveCorp">保存内网规则</button>
+              <button id="reapplyBtn" class="btn-soft" data-i18n="reapplyRoutes">重新写入路由</button>
             </div>
           </div>
         </div>
@@ -815,19 +815,19 @@
     <!-- 底部极简状态栏：左下角常驻更新入口，不展示版本号 -->
     <footer class="footer-bar">
       <div class="footer-left">
-        <button id="checkUpdateBtn" class="link-btn" style="font-size:11.5px;" onclick="checkForUpdates(false)" data-i18n="checkUpdate">检查更新</button>
-        <button id="updatePillBtn" class="update-pill" onclick="openAvailableUpdateModal()"></button>
+        <button id="checkUpdateBtn" class="link-btn" style="font-size:11.5px;" data-i18n="checkUpdate">检查更新</button>
+        <button id="updatePillBtn" class="update-pill"></button>
       </div>
-      <button class="link-btn" style="font-size:11.5px; color:var(--muted);" onclick="openExternalReleases()">GitHub Releases</button>
+      <button id="openReleasesBtn" class="link-btn" style="font-size:11.5px; color:var(--muted);">GitHub Releases</button>
     </footer>
   </div>
 
   <!-- 自动更新弹窗 -->
-  <div id="updateModal" class="modal-backdrop" onclick="onUpdateModalBackdrop()">
-    <div class="modal-card" onclick="event.stopPropagation()">
+  <div id="updateModal" class="modal-backdrop">
+    <div id="updateModalCard" class="modal-card">
       <div class="modal-header">
         <span id="updateModalTitle">软件更新</span>
-        <button id="updateModalClose" class="modal-close" onclick="closeUpdateModal()">×</button>
+        <button id="updateModalClose" class="modal-close">×</button>
       </div>
       <div id="updateModalBody" class="modal-body"></div>
       <div id="updateModalFooter" class="modal-footer"></div>
@@ -1182,25 +1182,65 @@
 
       const bodyEl = document.getElementById("updateModalBody");
       const footerEl = document.getElementById("updateModalFooter");
+      bodyEl.textContent = "";
+      footerEl.textContent = "";
       const st = updateModalState;
 
+      const makeBtn = (text, cls, onClick, opts = {}) => {
+        const b = document.createElement("button");
+        b.className = cls;
+        b.textContent = text;
+        if (opts.marginRightAuto) b.style.marginRight = "auto";
+        if (opts.disabled) b.disabled = true;
+        if (onClick) b.addEventListener("click", onClick);
+        return b;
+      };
+
       if (st.status === "checking") {
-        bodyEl.innerHTML = `<div style="padding:12px 0; color:var(--muted);">${t("updateCheckingMsg")}</div>`;
-        footerEl.innerHTML = `
-          <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
-          <button class="btn-soft" onclick="closeUpdateModal()">${t("updateClose")}</button>
-        `;
+        const msg = document.createElement("div");
+        msg.style.padding = "12px 0";
+        msg.style.color = "var(--muted)";
+        msg.textContent = t("updateCheckingMsg");
+        bodyEl.appendChild(msg);
+        footerEl.append(
+          makeBtn(t("updateManualDownload"), "btn-soft", openExternalReleases, { marginRightAuto: true }),
+          makeBtn(t("updateClose"), "btn-soft", closeUpdateModal)
+        );
       } else if (st.status === "up-to-date") {
         const cur = (st.info && st.info.current_version) || currentAppVersion;
-        bodyEl.innerHTML = `<div style="padding:10px 0; color:var(--success); font-weight:500;">✓ ${t("updateUpToDateMsg", { cur })}</div>`;
-        footerEl.innerHTML = `
-          <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
-          <button class="btn-primary-sm" onclick="closeUpdateModal()">${t("updateClose")}</button>
-        `;
+        const msg = document.createElement("div");
+        msg.style.padding = "10px 0";
+        msg.style.color = "var(--success)";
+        msg.style.fontWeight = "500";
+        msg.textContent = `✓ ${t("updateUpToDateMsg", { cur })}`;
+        bodyEl.appendChild(msg);
+        footerEl.append(
+          makeBtn(t("updateManualDownload"), "btn-soft", openExternalReleases, { marginRightAuto: true }),
+          makeBtn(t("updateClose"), "btn-primary-sm", closeUpdateModal)
+        );
       } else if (st.status === "available" || st.status === "downloading") {
         const info = st.info || {};
-        const notesHtml = info.notes ? `<pre class="update-notes">${info.notes.replace(/</g, "&lt;")}</pre>` : "";
-        let progHtml = "";
+        const verRow = document.createElement("div");
+        verRow.className = "update-ver-row";
+        const curBadge = document.createElement("span");
+        curBadge.className = "ver-badge";
+        curBadge.textContent = `v${info.current_version || ""}`;
+        const arrow = document.createElement("span");
+        arrow.style.color = "var(--muted)";
+        arrow.textContent = "→";
+        const newBadge = document.createElement("span");
+        newBadge.className = "ver-badge is-new";
+        newBadge.textContent = `v${info.version || ""}`;
+        verRow.append(curBadge, arrow, newBadge);
+        bodyEl.appendChild(verRow);
+
+        if (info.notes) {
+          const pre = document.createElement("pre");
+          pre.className = "update-notes";
+          pre.textContent = String(info.notes);
+          bodyEl.appendChild(pre);
+        }
+
         if (st.status === "downloading") {
           const dl = st.downloaded || 0;
           const total = st.total || 0;
@@ -1208,45 +1248,48 @@
           const progText = pct !== null
             ? t("updateDownloadingPct", { pct, dl: formatBytes(dl), total: formatBytes(total) })
             : t("updateDownloadingBytes", { dl: formatBytes(dl) });
-          progHtml = `
-            <div class="update-progress-wrap">
-              <div class="update-progress-bar">
-                <div class="update-progress-fill" style="width:${pct !== null ? pct : 35}%;"></div>
-              </div>
-              <div class="update-progress-text">${progText}</div>
-            </div>
-          `;
+          const wrap = document.createElement("div");
+          wrap.className = "update-progress-wrap";
+          const bar = document.createElement("div");
+          bar.className = "update-progress-bar";
+          const fill = document.createElement("div");
+          fill.className = "update-progress-fill";
+          fill.style.width = `${pct !== null ? pct : 35}%`;
+          bar.appendChild(fill);
+          const label = document.createElement("div");
+          label.className = "update-progress-text";
+          label.textContent = progText;
+          wrap.append(bar, label);
+          bodyEl.appendChild(wrap);
         }
-        bodyEl.innerHTML = `
-          <div class="update-ver-row">
-            <span class="ver-badge">v${info.current_version || ""}</span>
-            <span style="color:var(--muted);">→</span>
-            <span class="ver-badge is-new">v${info.version || ""}</span>
-          </div>
-          ${notesHtml}
-          ${progHtml}
-        `;
+
         if (st.status === "available") {
-          footerEl.innerHTML = `
-            <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
-            <button class="btn-soft" onclick="closeUpdateModal()">${t("updateLater")}</button>
-            <button class="btn-primary-sm" onclick="installAppUpdate()">${t("updateNow")}</button>
-          `;
+          footerEl.append(
+            makeBtn(t("updateManualDownload"), "btn-soft", openExternalReleases, { marginRightAuto: true }),
+            makeBtn(t("updateLater"), "btn-soft", closeUpdateModal),
+            makeBtn(t("updateNow"), "btn-primary-sm", installAppUpdate)
+          );
         } else {
-          footerEl.innerHTML = `
-            <button class="btn-soft" style="margin-right:auto;" disabled>${t("updateManualDownload")}</button>
-            <button class="btn-primary-sm" disabled>${t("downloadingUpdate")}</button>
-          `;
+          footerEl.append(
+            makeBtn(t("updateManualDownload"), "btn-soft", null, { marginRightAuto: true, disabled: true }),
+            makeBtn(t("downloadingUpdate"), "btn-primary-sm", null, { disabled: true })
+          );
         }
       } else if (st.status === "error") {
-        bodyEl.innerHTML = `
-          <div style="color:var(--danger); font-weight:500; margin-bottom:6px;">${t("updateFailedMsg")}</div>
-          <pre class="update-notes" style="color:var(--danger);">${String(st.error || "").replace(/</g, "&lt;")}</pre>
-        `;
-        footerEl.innerHTML = `
-          <button class="btn-soft" style="margin-right:auto;" onclick="openExternalReleases()">${t("updateManualDownload")}</button>
-          <button class="btn-primary-sm" onclick="closeUpdateModal()">${t("updateClose")}</button>
-        `;
+        const title = document.createElement("div");
+        title.style.color = "var(--danger)";
+        title.style.fontWeight = "500";
+        title.style.marginBottom = "6px";
+        title.textContent = t("updateFailedMsg");
+        const pre = document.createElement("pre");
+        pre.className = "update-notes";
+        pre.style.color = "var(--danger)";
+        pre.textContent = String(st.error || "");
+        bodyEl.append(title, pre);
+        footerEl.append(
+          makeBtn(t("updateManualDownload"), "btn-soft", openExternalReleases, { marginRightAuto: true }),
+          makeBtn(t("updateClose"), "btn-primary-sm", closeUpdateModal)
+        );
       }
     }
 
@@ -1255,13 +1298,16 @@
       const checkBtn = document.getElementById("checkUpdateBtn");
       if (!pill) return;
       const info = window.__latestUpdateInfo;
+      pill.textContent = "";
       if (info && info.available && info.version) {
-        pill.innerHTML = `<span class="pulse-dot" style="background:var(--success);"></span>${t("updatePillLabel", { ver: info.version })}`;
+        const dot = document.createElement("span");
+        dot.className = "pulse-dot";
+        dot.style.background = "var(--success)";
+        pill.append(dot, document.createTextNode(t("updatePillLabel", { ver: info.version })));
         pill.classList.add("show");
         if (checkBtn) checkBtn.style.display = "none";
       } else {
         pill.classList.remove("show");
-        pill.textContent = "";
         if (checkBtn) checkBtn.style.display = "";
       }
     }
@@ -1454,17 +1500,22 @@
 
       // 网关变化提醒
       const mismatch = document.getElementById("mismatchAlert");
+      mismatch.textContent = "";
       if (s.gateway_mismatch) {
         mismatch.className = "alert warn show";
-        mismatch.innerHTML = `
-          <div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-            <span>${t("mismatchText", { old: s.active_gateway, cur: s.detected_gateway })}</span>
-            <button class="btn-primary-sm" onclick="switchToDetectedGateway()">${t("mismatchBtn", { cur: s.detected_gateway })}</button>
-          </div>
-        `;
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "width:100%; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;";
+        const msgSpan = document.createElement("span");
+        const rawText = t("mismatchText", { old: s.active_gateway, cur: s.detected_gateway });
+        msgSpan.textContent = rawText.replace(/<\/?b>/g, "");
+        const switchBtn = document.createElement("button");
+        switchBtn.className = "btn-primary-sm";
+        switchBtn.textContent = t("mismatchBtn", { cur: s.detected_gateway });
+        switchBtn.addEventListener("click", switchToDetectedGateway);
+        wrap.append(msgSpan, switchBtn);
+        mismatch.appendChild(wrap);
       } else {
         mismatch.className = "alert warn";
-        mismatch.textContent = "";
       }
 
       const customEl = document.getElementById("customRoutes");
@@ -1485,16 +1536,35 @@
 
     function renderChips() {
       const box = document.getElementById("chipsContainer");
+      box.textContent = "";
       if (!testTargets.length) {
-        box.innerHTML = `<span style="font-size:12px; color:var(--muted);">${t("noTargets")}</span>`;
+        const empty = document.createElement("span");
+        empty.style.fontSize = "12px";
+        empty.style.color = "var(--muted)";
+        empty.textContent = t("noTargets");
+        box.appendChild(empty);
         return;
       }
-      box.innerHTML = testTargets.map((tItem, idx) => `
-        <span class="chip" onclick="quickTest('${tItem.replace(/'/g, "\\'")}')">
-          <span>${tItem}</span>
-          <span class="chip-del" title="${t("remove")}" onclick="event.stopPropagation(); removeTestTarget(${idx})">×</span>
-        </span>
-      `).join("");
+      testTargets.forEach((tItem, idx) => {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.addEventListener("click", () => quickTest(tItem));
+
+        const label = document.createElement("span");
+        label.textContent = tItem;
+
+        const del = document.createElement("span");
+        del.className = "chip-del";
+        del.title = t("remove");
+        del.textContent = "×";
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          removeTestTarget(idx);
+        });
+
+        chip.append(label, del);
+        box.appendChild(chip);
+      });
     }
 
     async function addTestTarget() {
@@ -1661,6 +1731,10 @@
       testRoute();
     }
 
+    function safeModeClass(mode) {
+      return (mode === "direct" || mode === "vpn" || mode === "corp") ? mode : "";
+    }
+
     async function testRoute() {
       const target = document.getElementById("testInput").value.trim();
       const box = document.getElementById("testResult");
@@ -1668,23 +1742,48 @@
       box.className = "test-result show";
       box.textContent = t("testingTarget", { target });
       const d = await invokeRust("test_route", { target });
+      box.textContent = "";
       if (!d.ok) {
-        box.innerHTML = `<span style="color:var(--danger);">${d.error}</span>`;
+        const errSpan = document.createElement("span");
+        errSpan.style.color = "var(--danger)";
+        errSpan.textContent = String(d.error || "");
+        box.appendChild(errSpan);
         return;
       }
       const gwText = d.gateway === "(直连接口)" ? t("directIface") : d.gateway;
-      box.innerHTML = `
-        <div style="margin-bottom:5px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
-          <span class="tag ${d.mode}">${modeLabel(d.mode, d.mode_label)}</span>
-          <b>${d.target}</b> → <code>${d.ip}</code>
-          <span class="ping-pill ${pingClass(d.ping_ms)}">Ping: ${formatPingLabel(d)}</span>
-        </div>
-        <div style="color:var(--muted);">
-          ${t("outIface")}：<code>${d.interface}</code> &nbsp;|&nbsp;
-          ${t("nextHop")}：<code>${gwText}</code> &nbsp;|&nbsp;
-          ${t("matchedRoute")}：<code>${d.matched_route}</code>
-        </div>
-      `;
+
+      const row1 = document.createElement("div");
+      row1.style.cssText = "margin-bottom:5px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;";
+      const tag = document.createElement("span");
+      tag.className = `tag ${safeModeClass(d.mode)}`;
+      tag.textContent = modeLabel(d.mode, d.mode_label);
+      const targetBold = document.createElement("b");
+      targetBold.textContent = String(d.target || "");
+      const ipCode = document.createElement("code");
+      ipCode.textContent = String(d.ip || "");
+      const pingSpan = document.createElement("span");
+      pingSpan.className = `ping-pill ${pingClass(d.ping_ms)}`;
+      pingSpan.textContent = `Ping: ${formatPingLabel(d)}`;
+      row1.append(tag, targetBold, document.createTextNode(" → "), ipCode, pingSpan);
+
+      const row2 = document.createElement("div");
+      row2.style.color = "var(--muted)";
+      const ifaceCode = document.createElement("code");
+      ifaceCode.textContent = String(d.interface || "");
+      const gwCode = document.createElement("code");
+      gwCode.textContent = String(gwText || "");
+      const matchedCode = document.createElement("code");
+      matchedCode.textContent = String(d.matched_route || "");
+      row2.append(
+        document.createTextNode(`${t("outIface")}：`),
+        ifaceCode,
+        document.createTextNode(` \u00a0|\u00a0 ${t("nextHop")}：`),
+        gwCode,
+        document.createTextNode(` \u00a0|\u00a0 ${t("matchedRoute")}：`),
+        matchedCode
+      );
+
+      box.append(row1, row2);
     }
 
     async function runBatchTest() {
@@ -1699,33 +1798,95 @@
       btn.disabled = true;
       btn.textContent = t("testing");
       table.className = "batch-table show";
-      tbody.innerHTML = targets.map((tItem, idx) => `
-        <tr id="row-${idx}">
-          <td><b>${tItem}</b></td>
-          <td colspan="4" style="color:var(--muted);">${t("pinging")}</td>
-        </tr>
-      `).join("");
+      tbody.textContent = "";
+
+      targets.forEach((tItem, idx) => {
+        const tr = document.createElement("tr");
+        tr.id = `row-${idx}`;
+        const tdName = document.createElement("td");
+        const b = document.createElement("b");
+        b.textContent = tItem;
+        tdName.appendChild(b);
+        const tdStatus = document.createElement("td");
+        tdStatus.colSpan = 4;
+        tdStatus.style.color = "var(--muted)";
+        tdStatus.textContent = t("pinging");
+        tr.append(tdName, tdStatus);
+        tbody.appendChild(tr);
+      });
 
       await Promise.all(targets.map(async (tItem, idx) => {
         const d = await invokeRust("test_route", { target: tItem });
         const row = document.getElementById(`row-${idx}`);
         if (!row) return;
+        row.textContent = "";
         if (!d.ok) {
-          row.innerHTML = `<td><b>${tItem}</b></td><td colspan="4" style="color:var(--danger);">${d.error}</td>`;
+          const tdName = document.createElement("td");
+          const b = document.createElement("b");
+          b.textContent = tItem;
+          tdName.appendChild(b);
+          const tdErr = document.createElement("td");
+          tdErr.colSpan = 4;
+          tdErr.style.color = "var(--danger)";
+          tdErr.textContent = String(d.error || "");
+          row.append(tdName, tdErr);
           return;
         }
-        row.innerHTML = `
-          <td><b>${d.target}</b></td>
-          <td><code>${d.ip}</code></td>
-          <td><span class="tag ${d.mode}">${modeLabel(d.mode, d.mode_label)}</span></td>
-          <td><code>${d.interface}</code></td>
-          <td><span class="ping-pill ${pingClass(d.ping_ms)}">${formatPingLabel(d)}</span></td>
-        `;
+        const tdTarget = document.createElement("td");
+        const b = document.createElement("b");
+        b.textContent = String(d.target || "");
+        tdTarget.appendChild(b);
+
+        const tdIp = document.createElement("td");
+        const ipCode = document.createElement("code");
+        ipCode.textContent = String(d.ip || "");
+        tdIp.appendChild(ipCode);
+
+        const tdMode = document.createElement("td");
+        const tag = document.createElement("span");
+        tag.className = `tag ${safeModeClass(d.mode)}`;
+        tag.textContent = modeLabel(d.mode, d.mode_label);
+        tdMode.appendChild(tag);
+
+        const tdIface = document.createElement("td");
+        const ifaceCode = document.createElement("code");
+        ifaceCode.textContent = String(d.interface || "");
+        tdIface.appendChild(ifaceCode);
+
+        const tdPing = document.createElement("td");
+        const pingSpan = document.createElement("span");
+        pingSpan.className = `ping-pill ${pingClass(d.ping_ms)}`;
+        pingSpan.textContent = formatPingLabel(d);
+        tdPing.appendChild(pingSpan);
+
+        row.append(tdTarget, tdIp, tdMode, tdIface, tdPing);
       }));
 
       btn.disabled = false;
       btn.textContent = t("batchTest");
     }
+
+    document.getElementById("langToggleBtn").addEventListener("click", toggleLang);
+    document.getElementById("mainToggleBtn").addEventListener("click", toggleSplit);
+    document.getElementById("refreshBtn").addEventListener("click", refreshStatus);
+    document.getElementById("updateBtn").addEventListener("click", updateList);
+    document.getElementById("daemonToggleBtn").addEventListener("click", toggleDaemon);
+    document.getElementById("batchBtn").addEventListener("click", runBatchTest);
+    document.getElementById("testInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") testRoute();
+    });
+    document.getElementById("testBtn").addEventListener("click", testRoute);
+    document.getElementById("addTargetBtn").addEventListener("click", addTestTarget);
+    document.getElementById("ifaceSelect").addEventListener("change", onIfaceChange);
+    document.getElementById("saveCustomBtn").addEventListener("click", saveCustom);
+    document.getElementById("saveCorpBtn").addEventListener("click", saveCorp);
+    document.getElementById("reapplyBtn").addEventListener("click", forceReapply);
+    document.getElementById("checkUpdateBtn").addEventListener("click", () => checkForUpdates(false));
+    document.getElementById("updatePillBtn").addEventListener("click", openAvailableUpdateModal);
+    document.getElementById("openReleasesBtn").addEventListener("click", openExternalReleases);
+    document.getElementById("updateModal").addEventListener("click", onUpdateModalBackdrop);
+    document.getElementById("updateModalCard").addEventListener("click", (e) => e.stopPropagation());
+    document.getElementById("updateModalClose").addEventListener("click", closeUpdateModal);
 
     document.getElementById("gatewayInput").addEventListener("input", (e) => {
       e.target.dataset.manual = e.target.value.trim() ? "1" : "";
