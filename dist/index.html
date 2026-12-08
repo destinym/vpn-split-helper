@@ -779,7 +779,8 @@
           <label for="customRoutes" data-i18n="labelCustomRoutes">自定义直连域名 / 通配符 DNS / IP / 网段（每行一条，支持 *.example.com 走本地 DNS）</label>
           <textarea id="customRoutes" data-i18n-placeholder="customPlaceholder" placeholder="例如：&#10;*.corp.example&#10;api.example.com&#10;192.168.100.0/24"></textarea>
           <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px;">
-            <button id="saveCustomBtn" class="btn-soft" data-i18n="saveDirect">保存直连规则</button>
+            <button id="saveCustomBtn" class="btn-soft" data-i18n="saveDirect">仅保存</button>
+            <button id="saveApplyCustomBtn" class="btn-primary-sm" data-i18n="saveAndApply">保存并立即生效</button>
           </div>
         </div>
 
@@ -796,10 +797,10 @@
           <label for="corpRoutes" data-i18n="labelCorpRoutes">自定义走公司内网 VPN 的域名 / IP / 网段（每行一条）</label>
           <textarea id="corpRoutes" data-i18n-placeholder="corpPlaceholder" placeholder="例如：&#10;git.corp.example&#10;app.corp.example&#10;172.31.0.0/16"></textarea>
           <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:12px; color:var(--muted);" data-i18n="reapplyHint">修改网关或任意规则后，点击「重新写入路由」或重新开启分流即可生效</span>
+            <span style="font-size:12px; color:var(--muted);" data-i18n="reapplyHint">修改网关或规则后，点击「保存并立即生效」即可一键更新路由（自动清理已删规则）</span>
             <div style="display:flex; gap:8px;">
-              <button id="saveCorpBtn" class="btn-soft" data-i18n="saveCorp">保存内网规则</button>
-              <button id="reapplyBtn" class="btn-soft" data-i18n="reapplyRoutes">重新写入路由</button>
+              <button id="saveCorpBtn" class="btn-soft" data-i18n="saveCorp">仅保存</button>
+              <button id="reapplyBtn" class="btn-primary-sm" data-i18n="saveAndApply">保存并立即生效</button>
             </div>
           </div>
         </div>
@@ -906,14 +907,15 @@
         gatewayPlaceholder: "例如 192.168.1.1",
         labelCustomRoutes: "自定义直连域名 / 通配符 DNS / IP / 网段（每行一条，支持 *.example.com 走本地 DNS）",
         customPlaceholder: "例如：\n*.corp.example\napi.example.com\n192.168.100.0/24",
-        saveDirect: "保存直连规则",
+        saveDirect: "仅保存",
+        saveAndApply: "保存并立即生效",
         labelCorpIface: "公司内网 VPN 网卡（自动识别，可手动覆盖）",
         corpIfacePlaceholder: "例如 utun9",
         corpPriorityHint: "优先级高于国内直连和外网 VPN，适合公网 IP 的公司内网服务",
         labelCorpRoutes: "自定义走公司内网 VPN 的域名 / IP / 网段（每行一条）",
         corpPlaceholder: "例如：\ngit.corp.example\napp.corp.example\n172.31.0.0/16",
-        reapplyHint: "修改网关或任意规则后，点击「重新写入路由」或重新开启分流即可生效",
-        saveCorp: "保存内网规则",
+        reapplyHint: "修改网关或规则后，点击「保存并立即生效」即可一键更新路由（自动清理已删规则）",
+        saveCorp: "仅保存",
         reapplyRoutes: "重新写入路由",
         tip1: "开启/关闭时会弹出 macOS 原生管理员密码框授权（几百毫秒内完成写入）。",
         tip2: "使用 VPN 客户端时请关闭其 <b>Kill Switch（断网保护）</b>，避免防火墙拦截直连流量。",
@@ -1024,14 +1026,15 @@
         gatewayPlaceholder: "e.g. 192.168.1.1",
         labelCustomRoutes: "Custom Direct Domains / Wildcard DNS / IPs / CIDRs (one per line; *.example.com uses local Split DNS)",
         customPlaceholder: "e.g.\n*.corp.example\napi.example.com\n192.168.100.0/24",
-        saveDirect: "Save Direct Rules",
+        saveDirect: "Save Only",
+        saveAndApply: "Save & Apply Now",
         labelCorpIface: "Corp Internal VPN Interface (Auto-detected)",
         corpIfacePlaceholder: "e.g. utun9",
         corpPriorityHint: "Higher priority than direct & outer VPN; ideal for public-IP internal services",
         labelCorpRoutes: "Custom Corp Internal VPN Domains / IPs / CIDRs (one per line)",
         corpPlaceholder: "e.g.\ngit.corp.example\napp.corp.example\n172.31.0.0/16",
-        reapplyHint: "After editing gateway or rules, click \"Reapply Routes\" or re-enable split routing",
-        saveCorp: "Save Corp Rules",
+        reapplyHint: "Click \"Save & Apply Now\" to update routes in one click (automatically removes deleted rules)",
+        saveCorp: "Save Only",
         reapplyRoutes: "Reapply Routes",
         tip1: "Enabling/disabling prompts for macOS admin authorization and completes within milliseconds.",
         tip2: "Disable your VPN client's <b>Kill Switch</b> so direct local traffic is not blocked.",
@@ -1389,6 +1392,10 @@
       document.getElementById("refreshBtn").disabled = busy;
       const dBtn = document.getElementById("daemonToggleBtn");
       if (dBtn) dBtn.disabled = busy;
+      const saBtn = document.getElementById("saveApplyCustomBtn");
+      if (saBtn) saBtn.disabled = busy;
+      const raBtn = document.getElementById("reapplyBtn");
+      if (raBtn) raBtn.disabled = busy;
       if (busy && label) showToast(label, "warn");
     }
 
@@ -1661,7 +1668,13 @@
         corp_routes: getCorpRoutesArray(),
         corp_interface: document.getElementById("corpIfaceInput").value.trim(),
       });
-      if (data.status) renderStatus(data.status);
+      if (data.status) {
+        if (data.ok) {
+          document.getElementById("customRoutes").dataset.dirty = "";
+          document.getElementById("corpRoutes").dataset.dirty = "";
+        }
+        renderStatus(data.status);
+      }
       showToast(data.message, data.ok ? "success" : "error");
       setBusy(false);
     }
@@ -1879,6 +1892,7 @@
     document.getElementById("addTargetBtn").addEventListener("click", addTestTarget);
     document.getElementById("ifaceSelect").addEventListener("change", onIfaceChange);
     document.getElementById("saveCustomBtn").addEventListener("click", saveCustom);
+    document.getElementById("saveApplyCustomBtn").addEventListener("click", forceReapply);
     document.getElementById("saveCorpBtn").addEventListener("click", saveCorp);
     document.getElementById("reapplyBtn").addEventListener("click", forceReapply);
     document.getElementById("checkUpdateBtn").addEventListener("click", () => checkForUpdates(false));

@@ -1208,6 +1208,20 @@ pub fn enable_split(
                 batch.push_str(cidr);
                 batch.push('\n');
             }
+        } else {
+            // 同一网关下重新应用规则时，自动清理已删除的旧路由，无需先关闭再开启
+            let new_set: HashSet<&str> = direct_routes
+                .iter()
+                .chain(corp_cidrs.iter())
+                .map(|s| s.as_str())
+                .collect();
+            for cidr in &old.routes {
+                if !new_set.contains(cidr.as_str()) {
+                    batch.push_str("del ");
+                    batch.push_str(cidr);
+                    batch.push('\n');
+                }
+            }
         }
     }
 
@@ -1793,6 +1807,19 @@ fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> R
             batch.push_str("del ");
             batch.push_str(cidr);
             batch.push('\n');
+        }
+    } else {
+        let new_set: HashSet<&str> = direct_routes
+            .iter()
+            .chain(corp_cidrs.iter())
+            .map(|s| s.as_str())
+            .collect();
+        for cidr in &old.routes {
+            if !new_set.contains(cidr.as_str()) {
+                batch.push_str("del ");
+                batch.push_str(cidr);
+                batch.push('\n');
+            }
         }
     }
     for cidr in &direct_routes {
