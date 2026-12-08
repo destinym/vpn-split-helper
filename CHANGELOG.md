@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.0.10 (2026-12-08)
+
+### 🐛 Bug Fixes
+- **security**: harden daemon privileges, prevent TOCTOU/XSS, and validate inputs (`142937b`)
+
+### 🔧 Other Changes
+- split bilingual README and add WeChat group & Buy Me a Coffee QR codes (`c6241a2`)
+
 ## v0.0.9 (2026-12-07)
 
 ### ✨ Features
