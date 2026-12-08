@@ -642,17 +642,26 @@
       padding: 3px 10px;
       border-radius: 999px;
       font-size: 11.5px;
-      font-weight: 500;
-      color: var(--success);
-      background: rgba(52, 211, 153, 0.12);
-      border: 1px solid rgba(52, 211, 153, 0.35);
+      font-weight: 600;
+      color: var(--danger);
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.45);
       cursor: pointer;
       transition: background 0.15s, border-color 0.15s;
     }
     .update-pill.show { display: inline-flex; }
     .update-pill:hover {
-      background: rgba(52, 211, 153, 0.22);
-      border-color: rgba(52, 211, 153, 0.6);
+      background: rgba(239, 68, 68, 0.24);
+      border-color: rgba(239, 68, 68, 0.7);
+    }
+    .update-pill .pulse-dot {
+      box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+      animation: pulse-red 1.8s infinite;
+    }
+    @keyframes pulse-red {
+      0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      70% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
     }
   </style>
 </head>
@@ -1164,6 +1173,11 @@
 
     function closeUpdateModal() {
       if (updateModalState && updateModalState.status === "downloading") return;
+      if (updateModalState && updateModalState.status === "available" && updateModalState.info && updateModalState.info.version) {
+        try {
+          localStorage.setItem("vpn_split_dismissed_update", String(updateModalState.info.version));
+        } catch (_) {}
+      }
       updateModalState = null;
       document.getElementById("updateModal").classList.remove("show");
     }
@@ -1305,7 +1319,7 @@
       if (info && info.available && info.version) {
         const dot = document.createElement("span");
         dot.className = "pulse-dot";
-        dot.style.background = "var(--success)";
+        dot.style.background = "var(--danger)";
         pill.append(dot, document.createTextNode(t("updatePillLabel", { ver: info.version })));
         pill.classList.add("show");
         if (checkBtn) checkBtn.style.display = "none";
@@ -1329,7 +1343,11 @@
           window.__latestUpdateInfo = info;
           renderUpdatePill();
           tauriInvoke("set_update_menu_badge", { version: info.version }).catch(() => {});
-          if (!silent) {
+          let dismissedVer = "";
+          try {
+            dismissedVer = localStorage.getItem("vpn_split_dismissed_update") || "";
+          } catch (_) {}
+          if (!silent || (dismissedVer !== String(info.version) && !updateModalState)) {
             updateModalState = { status: "available", info };
             renderUpdateModal();
           }
@@ -1936,6 +1954,7 @@
     loadVersion();
     refreshStatus();
     setTimeout(() => checkForUpdates(true), 2500);
+    setInterval(() => checkForUpdates(true), 4 * 60 * 60 * 1000);
     setInterval(() => {
       if (!isBusy) refreshStatus();
     }, 5000);
