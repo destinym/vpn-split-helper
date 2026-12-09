@@ -1,28 +1,18 @@
+use crate::dns;
+use crate::fsutil::{self, read_to_string_nofollow};
+use crate::platform::{self, PhysInterface};
 use crate::route_ctl;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const O_NOFOLLOW: i32 = 0x0100;
-const DAEMON_LABEL: &str = "com.chnroute.gui.autoswitch";
-const DAEMON_PLIST_PATH: &str = "/Library/LaunchDaemons/com.chnroute.gui.autoswitch.plist";
-const DAEMON_HELPER_DIR: &str = "/Library/PrivilegedHelperTools";
-const DAEMON_HELPER_PATH: &str = "/Library/PrivilegedHelperTools/com.chnroute.gui.autoswitch";
-const DAEMON_LOG_DIR: &str = "/var/log/chnroute-gui";
-const DAEMON_LOG_PATH: &str = "/var/log/chnroute-gui/daemon.log";
-
-extern "C" {
-    fn fchown(fd: i32, owner: u32, group: u32) -> i32;
-}
+pub use crate::platform::{daemon_status, install_daemon, uninstall_daemon};
 
 const BUNDLED_CHNROUTE: &str = include_str!("../data/chnroute.txt");
 
@@ -62,9 +52,7 @@ const DEFAULT_TEST_TARGETS: &[&str] = &[
 
 impl AppPaths {
     pub fn init() -> Self {
-        let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
-        let data_dir = PathBuf::from(home).join(".chnroute-gui");
-        Self::from_data_dir(data_dir)
+        Self::from_data_dir(platform::default_data_dir())
     }
 
     pub fn from_data_dir(data_dir: PathBuf) -> Self {
@@ -107,22 +95,6 @@ impl AppPaths {
     }
 }
 
-#[derive(Clone)]
-struct PhysInterface {
-    device: String,
-    name: String,
-    ip: String,
-    gateway: String,
-}
-
-struct VpnStatus {
-    active: bool,
-    interfaces: Vec<String>,
-    corp_interfaces: Vec<String>,
-    default_interface: String,
-    default_gateway: String,
-}
-
 struct SavedState {
     gateway: String,
     count: usize,
@@ -156,54 +128,8 @@ pub fn json_string_array(items: &[String]) -> String {
     format!("[{}]", inner.join(","))
 }
 
-fn read_to_string_nofollow(path: &Path) -> io::Result<String> {
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags(O_NOFOLLOW)
-        .open(path)?;
-    let mut s = String::new();
-    file.read_to_string(&mut s)?;
-    Ok(s)
-}
-
-fn write_new_secure_temp_file(prefix: &str, ext: &str, content: &[u8]) -> Result<PathBuf, String> {
-    let pid = std::process::id();
-    for attempt in 0..8u32 {
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let path = env::temp_dir().join(format!("{}_{}_{}_{}.{}", prefix, pid, ts, attempt, ext));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .custom_flags(O_NOFOLLOW)
-            .mode(0o600)
-            .open(&path)
-        {
-            Ok(mut file) => {
-                file.write_all(content)
-                    .map_err(|e| format!("写入临时文件失败：{}", e))?;
-                let _ = file.sync_all();
-                return Ok(path);
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("创建安全临时文件失败：{}", e)),
-        }
-    }
-    Err("创建安全临时文件失败：重试次数已用尽".to_string())
-}
-
 pub fn is_valid_iface_name(iface: &str) -> bool {
-    if iface.is_empty() || iface.len() > 16 {
-        return false;
-    }
-    let mut chars = iface.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    first.is_ascii_alphanumeric()
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    platform::is_valid_iface_name(iface)
 }
 
 fn is_public_chnroute_cidr(cidr: &str) -> bool {
@@ -345,33 +271,13 @@ fn extract_wildcard_domains(entries: &[String]) -> Vec<String> {
 
 fn resolve_domain_via_dns(domain: &str, dns_servers: &[String]) -> Vec<String> {
     for ns in dns_servers {
-        let Ok(out) = Command::new("/usr/bin/dig")
-            .args([
-                &format!("@{}", ns),
-                "+short",
-                "+time=1",
-                "+tries=1",
-                "A",
-                domain,
-            ])
-            .output()
-        else {
+        let Ok(ns_ip) = ns.trim().parse::<Ipv4Addr>() else {
             continue;
         };
-        if !out.status.success() {
-            continue;
-        }
-        let mut ips = Vec::new();
-        let mut seen = HashSet::new();
-        for line in String::from_utf8_lossy(&out.stdout).lines() {
-            let trimmed = line.trim();
-            if let Ok(ip) = trimmed.parse::<Ipv4Addr>() {
-                let s = ip.to_string();
-                if seen.insert(s.clone()) {
-                    ips.push(s);
-                }
-            }
-        }
+        let ips: Vec<String> = dns::query_a(domain, ns_ip, Duration::from_secs(1))
+            .into_iter()
+            .map(|ip| ip.to_string())
+            .collect();
         if !ips.is_empty() {
             return ips;
         }
@@ -575,12 +481,7 @@ fn save_profile_store(paths: &AppPaths, store: &ProfileStore) -> Result<(), Stri
     let tmp_path = paths
         .data_dir
         .join(format!(".profiles.{}.{}.tmp", std::process::id(), ts));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .custom_flags(O_NOFOLLOW)
-        .mode(0o644)
-        .open(&tmp_path)
+    let mut file = fsutil::create_new_file(&tmp_path, 0o644)
         .map_err(|e| format!("创建临时配置文件失败：{}", e))?;
     if let Err(e) = file.write_all(json.as_bytes()) {
         drop(file);
@@ -916,11 +817,7 @@ pub fn save_test_targets(paths: &AppPaths, targets: &[String]) -> Vec<String> {
 }
 
 fn load_state_header(paths: &AppPaths) -> Option<(String, String, String)> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(O_NOFOLLOW)
-        .open(&paths.state_file)
-        .ok()?;
+    let file = fsutil::open_read_nofollow(&paths.state_file).ok()?;
     let mut reader = BufReader::new(file);
     let mut gateway = String::new();
     let mut enabled_at = String::new();
@@ -989,13 +886,7 @@ fn save_state(paths: &AppPaths, state: Option<&SavedState>) {
             let tmp_path = paths
                 .data_dir
                 .join(format!(".state.{}.{}.tmp", std::process::id(), ts));
-            let Ok(mut file) = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .custom_flags(O_NOFOLLOW)
-                .mode(0o644)
-                .open(&tmp_path)
-            else {
+            let Ok(mut file) = fsutil::create_new_file(&tmp_path, 0o644) else {
                 return;
             };
             if file.write_all(buf.as_bytes()).is_err() {
@@ -1004,10 +895,7 @@ fn save_state(paths: &AppPaths, state: Option<&SavedState>) {
                 return;
             }
             let _ = file.sync_all();
-            // 使用 fchown 操作已打开的 fd，并通过 rename 原子替换，彻底避免符号链接攻击
-            unsafe {
-                let _ = fchown(file.as_raw_fd(), dir_meta.uid(), dir_meta.gid());
-            }
+            fsutil::chown_like(&file, &dir_meta);
             drop(file);
             if fs::rename(&tmp_path, &paths.state_file).is_err() {
                 let _ = fs::remove_file(&tmp_path);
@@ -1017,163 +905,29 @@ fn save_state(paths: &AppPaths, state: Option<&SavedState>) {
 }
 
 fn format_timestamp_now() -> String {
-    Command::new("/bin/date")
-        .arg("+%Y-%m-%d %H:%M:%S")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|| "未知".to_string())
+    platform::format_timestamp_now()
 }
 
 fn format_file_mtime(path: &Path) -> String {
-    let secs = fs::metadata(path)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs());
-    let Some(secs) = secs else {
-        return String::new();
-    };
-    Command::new("/bin/date")
-        .args(["-r", &secs.to_string(), "+%Y-%m-%d %H:%M:%S"])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+    platform::format_file_mtime(path)
 }
 
 fn get_physical_interfaces() -> Vec<PhysInterface> {
-    let mut result = Vec::new();
-    let out = match Command::new("/usr/sbin/networksetup")
-        .arg("-listallhardwareports")
-        .output()
-    {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
-        _ => return result,
-    };
-
-    for block in out.split("\n\n") {
-        let mut port_name = String::new();
-        let mut device = String::new();
-        for line in block.lines() {
-            if let Some(v) = line.strip_prefix("Hardware Port:") {
-                port_name = v.trim().to_string();
-            } else if let Some(v) = line.strip_prefix("Device:") {
-                device = v.trim().to_string();
-            }
-        }
-        if device.is_empty() {
-            continue;
-        }
-        let router = Command::new("/usr/sbin/ipconfig")
-            .args(["getoption", &device, "router"])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default();
-
-        if router.parse::<Ipv4Addr>().is_err() {
-            continue;
-        }
-
-        let ip = Command::new("/usr/sbin/ipconfig")
-            .args(["getifaddr", &device])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default();
-
-        result.push(PhysInterface {
-            name: if port_name.is_empty() {
-                device.clone()
-            } else {
-                port_name
-            },
-            device,
-            ip,
-            gateway: router,
-        });
-    }
-    result
+    platform::get_physical_interfaces()
 }
 
 fn is_tunnel_iface(iface: &str) -> bool {
-    iface.starts_with("utun")
-        || iface.starts_with("ppp")
-        || iface.starts_with("ipsec")
-        || iface.starts_with("tun")
+    platform::is_tunnel_iface(iface)
 }
 
 fn is_ip_routed_via_tunnel(ip: &str) -> bool {
-    let Ok(out) = Command::new("/sbin/route").args(["-n", "get", ip]).output() else {
-        return false;
-    };
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines()
-        .find_map(|l| l.trim().strip_prefix("interface:"))
-        .map(|s| is_tunnel_iface(s.trim()))
+    platform::lookup_route(ip)
+        .map(|r| is_tunnel_iface(&r.iface))
         .unwrap_or(false)
 }
 
 fn get_physical_dns_servers(phys_ifaces: &[PhysInterface], gw: &str) -> Vec<String> {
-    let mut servers = Vec::new();
-    let mut seen = HashSet::new();
-
-    let target_iface = phys_ifaces
-        .iter()
-        .find(|i| i.gateway == gw)
-        .or_else(|| phys_ifaces.first());
-
-    if let Some(iface) = target_iface {
-        if let Ok(out) = Command::new("/usr/sbin/ipconfig")
-            .args(["getoption", &iface.device, "domain_name_server"])
-            .output()
-        {
-            if out.status.success() {
-                let text = String::from_utf8_lossy(&out.stdout);
-                for token in text.split(|c: char| c.is_whitespace() || c == ',') {
-                    let t = token.trim();
-                    if let Ok(ip) = t.parse::<Ipv4Addr>() {
-                        let s = ip.to_string();
-                        if seen.insert(s.clone()) {
-                            servers.push(s);
-                        }
-                    }
-                }
-            }
-        }
-
-        if servers.is_empty() && !iface.name.is_empty() {
-            if let Ok(out) = Command::new("/usr/sbin/networksetup")
-                .args(["-getdnsservers", &iface.name])
-                .output()
-            {
-                if out.status.success() {
-                    let text = String::from_utf8_lossy(&out.stdout);
-                    for line in text.lines() {
-                        let t = line.trim();
-                        if let Ok(ip) = t.parse::<Ipv4Addr>() {
-                            let s = ip.to_string();
-                            if seen.insert(s.clone()) {
-                                servers.push(s);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if servers.is_empty() {
-        if let Ok(gw_ip) = gw.trim().parse::<Ipv4Addr>() {
-            servers.push(gw_ip.to_string());
-        }
-    }
-    servers
+    platform::get_physical_dns_servers(phys_ifaces, gw)
 }
 
 fn append_split_dns_batch(batch: &mut String, domains: &[String], dns_servers: &[String]) {
@@ -1197,70 +951,8 @@ fn append_split_dns_batch(batch: &mut String, domains: &[String], dns_servers: &
     }
 }
 
-fn is_private_route_dest(dest: &str) -> bool {
-    let base = dest.split('/').next().unwrap_or(dest);
-    if base == "10" || base.starts_with("10.") || base.starts_with("192.168") {
-        return true;
-    }
-    if let Some(rest) = base.strip_prefix("172.") {
-        if let Some(second) = rest.split('.').next().and_then(|s| s.parse::<u8>().ok()) {
-            if (16..=31).contains(&second) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn detect_vpn_status() -> VpnStatus {
-    let mut vpn_ifaces = Vec::new();
-    let mut corp_candidates = Vec::new();
-    let mut default_iface = String::new();
-    let mut default_gw = String::new();
-
-    if let Ok(out) = Command::new("/usr/sbin/netstat")
-        .args(["-rn", "-f", "inet"])
-        .output()
-    {
-        let text = String::from_utf8_lossy(&out.stdout);
-        for line in text.lines() {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() < 4 {
-                continue;
-            }
-            let (dest, gw, iface) = (parts[0], parts[1], parts[3]);
-            if dest == "default" && default_iface.is_empty() {
-                default_iface = iface.to_string();
-                default_gw = gw.to_string();
-            }
-            if matches!(dest, "default" | "0/1" | "128.0/1" | "0.0.0.0/1" | "128.0.0.0/1")
-                && is_tunnel_iface(iface)
-            {
-                let s = iface.to_string();
-                if !vpn_ifaces.contains(&s) {
-                    vpn_ifaces.push(s);
-                }
-            } else if is_tunnel_iface(iface) && is_private_route_dest(dest) {
-                let s = iface.to_string();
-                if !corp_candidates.contains(&s) {
-                    corp_candidates.push(s);
-                }
-            }
-        }
-    }
-
-    let corp_interfaces: Vec<String> = corp_candidates
-        .into_iter()
-        .filter(|i| !vpn_ifaces.contains(i))
-        .collect();
-
-    VpnStatus {
-        active: !vpn_ifaces.is_empty(),
-        interfaces: vpn_ifaces,
-        corp_interfaces,
-        default_interface: default_iface,
-        default_gateway: default_gw,
-    }
+fn detect_vpn_status() -> platform::VpnStatus {
+    platform::detect_vpn_status()
 }
 
 fn check_route_active(sample_cidr: &str, expected_gw: &str) -> bool {
@@ -1271,72 +963,13 @@ fn check_route_active(sample_cidr: &str, expected_gw: &str) -> bool {
         return false;
     };
     let test_ip = Ipv4Addr::from(u32::from(ip).saturating_add(1)).to_string();
-    let Ok(out) = Command::new("/sbin/route")
-        .args(["-n", "get", &test_ip])
-        .output()
-    else {
-        return false;
-    };
-    let text = String::from_utf8_lossy(&out.stdout);
-    for line in text.lines() {
-        if let Some(gw) = line.trim().strip_prefix("gateway:") {
-            return gw.trim() == expected_gw;
-        }
-    }
-    false
-}
-
-fn shell_single_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
-}
-
-fn applescript_escape(s: &str) -> Result<String, String> {
-    if s.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
-        return Err("命令或路径包含非法控制字符，已拒绝执行".to_string());
-    }
-    Ok(s.replace('\\', "\\\\").replace('"', "\\\""))
+    platform::lookup_route(&test_ip)
+        .map(|r| r.gateway == expected_gw)
+        .unwrap_or(false)
 }
 
 fn run_admin_route_batch(batch_body: &str) -> Result<String, String> {
-    let exe_path =
-        env::current_exe().map_err(|e| format!("无法获取当前可执行文件路径：{}", e))?;
-    let batch_sha256 = route_ctl::sha256_hex(batch_body.as_bytes());
-    let tmp_path = write_new_secure_temp_file("chnroute_rs", "batch", batch_body.as_bytes())?;
-
-    let shell_cmd = format!(
-        "{} --apply-route-batch {} --sha256 {}",
-        shell_single_quote(&exe_path.to_string_lossy()),
-        shell_single_quote(&tmp_path.to_string_lossy()),
-        shell_single_quote(&batch_sha256),
-    );
-    let escaped = match applescript_escape(&shell_cmd) {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(e);
-        }
-    };
-    let osa_cmd = format!("do shell script \"{}\" with administrator privileges", escaped);
-    let output = Command::new("/usr/bin/osascript")
-        .args(["-e", &osa_cmd])
-        .output();
-
-    let _ = fs::remove_file(&tmp_path);
-
-    match output {
-        Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
-        Ok(o) => {
-            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-            if err.contains("User canceled") || err.contains("-128") {
-                Err("你取消了管理员密码授权".to_string())
-            } else if err.is_empty() {
-                Err("执行失败".to_string())
-            } else {
-                Err(err)
-            }
-        }
-        Err(e) => Err(format!("调用 osascript 失败：{}", e)),
-    }
+    platform::run_admin_route_batch(batch_body)
 }
 
 pub fn build_status_json(paths: &AppPaths) -> String {
@@ -1456,13 +1089,8 @@ pub fn enable_split(
     let phys_ifaces = get_physical_interfaces();
     let is_detected_gw = phys_ifaces.iter().any(|i| i.gateway == gw);
     if !is_detected_gw {
-        if let Ok(out) = Command::new("/sbin/route").args(["-n", "get", &gw]).output() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let gw_iface = text
-                .lines()
-                .find_map(|l| l.trim().strip_prefix("interface:"))
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default();
+        if let Ok(lookup) = platform::lookup_route(&gw) {
+            let gw_iface = lookup.iface;
             if gw_iface.is_empty() || is_tunnel_iface(&gw_iface) {
                 let hint = phys_ifaces
                     .first()
@@ -1667,20 +1295,7 @@ pub fn enable_split(
 }
 
 fn has_managed_resolvers() -> bool {
-    let Ok(entries) = fs::read_dir("/etc/resolver") else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_file() {
-            if let Ok(content) = fs::read_to_string(&path) {
-                if content.starts_with("# managed by chnroute-gui") {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+    platform::has_managed_resolvers()
 }
 
 pub fn disable_split(paths: &AppPaths) -> Result<String, String> {
@@ -1725,23 +1340,8 @@ pub fn disable_split(paths: &AppPaths) -> Result<String, String> {
 pub fn update_chnroute_list(paths: &AppPaths) -> Result<(String, usize), String> {
     let mut last_err = String::new();
     for (name, url) in CHNROUTE_SOURCES {
-        let out = Command::new("/usr/bin/curl")
-            .args([
-                "-fsSL",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "--connect-timeout",
-                "10",
-                "--max-time",
-                "25",
-                url,
-            ])
-            .output();
-        match out {
-            Ok(o) if o.status.success() => {
-                let text = String::from_utf8_lossy(&o.stdout);
+        match platform::http_get_text(url) {
+            Ok(text) => {
                 let valid = parse_public_chnroute_cidrs(text.lines());
                 if valid.len() < 1000 {
                     last_err = format!("{} 返回条数异常（仅 {} 条）", name, valid.len());
@@ -1753,13 +1353,6 @@ pub fn update_chnroute_list(paths: &AppPaths) -> Result<(String, usize), String>
                     format!("已从 {} 更新成功，共 {} 条国内 IP 网段", name, valid.len()),
                     valid.len(),
                 ));
-            }
-            Ok(o) => {
-                last_err = format!(
-                    "{}: {}",
-                    name,
-                    String::from_utf8_lossy(&o.stderr).trim()
-                );
             }
             Err(e) => {
                 last_err = format!("{}: {}", name, e);
@@ -1773,25 +1366,7 @@ pub fn update_chnroute_list(paths: &AppPaths) -> Result<(String, usize), String>
 }
 
 fn icmp_ping_ms(ip: &str) -> Option<f64> {
-    let out = Command::new("/sbin/ping")
-        .args(["-c", "1", "-t", "1", ip])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    if let Some(idx) = text.find("time=") {
-        let rest = &text[idx + 5..];
-        let num_str: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
-            .collect();
-        if let Ok(ms) = num_str.parse::<f64>() {
-            return Some(ms);
-        }
-    }
-    None
+    platform::icmp_ping_ms(ip)
 }
 
 fn tcp_ping_ms(ip: &str, port: u16, timeout_ms: u64) -> Option<f64> {
@@ -1873,44 +1448,16 @@ pub fn test_route_json(raw_target: &str) -> String {
         }
     };
 
-    let out = match Command::new("/sbin/route")
-        .args(["-n", "get", &resolved_ip])
-        .output()
-    {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
-        Ok(o) => {
-            return format!(
-                "{{\"ok\":false,\"error\":{}}}",
-                json_escape(&format!(
-                    "路由查询失败：{}",
-                    String::from_utf8_lossy(&o.stderr).trim()
-                ))
-            );
-        }
+    let lookup = match platform::lookup_route(&resolved_ip) {
+        Ok(r) => r,
         Err(e) => {
-            return format!(
-                "{{\"ok\":false,\"error\":{}}}",
-                json_escape(&format!("路由查询失败：{}", e))
-            );
+            return format!("{{\"ok\":false,\"error\":{}}}", json_escape(&e));
         }
     };
-
-    let mut iface = String::new();
-    let mut gw = String::new();
-    let mut dest = String::new();
-    let mut mask = String::new();
-    for line in out.lines() {
-        let t = line.trim();
-        if let Some(v) = t.strip_prefix("interface:") {
-            iface = v.trim().to_string();
-        } else if let Some(v) = t.strip_prefix("gateway:") {
-            gw = v.trim().to_string();
-        } else if let Some(v) = t.strip_prefix("destination:") {
-            dest = v.trim().to_string();
-        } else if let Some(v) = t.strip_prefix("mask:") {
-            mask = v.trim().to_string();
-        }
-    }
+    let iface = lookup.iface;
+    let gw = lookup.gateway;
+    let dest = lookup.dest;
+    let mask = lookup.mask;
 
     let is_vpn = is_tunnel_iface(&iface);
     let is_private = resolved_ip
@@ -1962,156 +1509,6 @@ pub fn test_route_json(raw_target: &str) -> String {
         ping_ms_json,
         json_escape(&ping_label)
     )
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
-}
-
-fn run_admin_shell(shell_cmd: &str) -> Result<String, String> {
-    let escaped = applescript_escape(shell_cmd)?;
-    let osa_cmd = format!("do shell script \"{}\" with administrator privileges", escaped);
-    let output = Command::new("/usr/bin/osascript")
-        .args(["-e", &osa_cmd])
-        .output();
-
-    match output {
-        Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
-        Ok(o) => {
-            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-            if err.contains("User canceled") || err.contains("-128") {
-                Err("你取消了管理员密码授权".to_string())
-            } else if err.is_empty() {
-                Err("执行失败".to_string())
-            } else {
-                Err(err)
-            }
-        }
-        Err(e) => Err(format!("调用 osascript 失败：{}", e)),
-    }
-}
-
-pub fn daemon_status() -> (bool, bool) {
-    let installed = Path::new(DAEMON_PLIST_PATH).exists();
-    if !installed {
-        return (false, false);
-    }
-    let running = Command::new("/bin/launchctl")
-        .args(["print", &format!("system/{}", DAEMON_LABEL)])
-        .output()
-        .map(|o| {
-            o.status.success()
-                && String::from_utf8_lossy(&o.stdout).contains("state = running")
-        })
-        .unwrap_or(false);
-    (true, running)
-}
-
-pub fn install_daemon(paths: &AppPaths) -> Result<String, String> {
-    let exe_path =
-        env::current_exe().map_err(|e| format!("无法获取当前可执行文件路径：{}", e))?;
-    let exe_bytes =
-        fs::read(&exe_path).map_err(|e| format!("读取当前可执行文件失败：{}", e))?;
-    let exe_sha256 = route_ctl::sha256_hex(&exe_bytes);
-
-    let canonical_data_dir = paths
-        .data_dir
-        .canonicalize()
-        .unwrap_or_else(|_| paths.data_dir.clone());
-    let data_dir_str = canonical_data_dir.to_string_lossy().to_string();
-    if data_dir_str.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
-        return Err("数据目录路径包含非法控制字符".to_string());
-    }
-
-    // 守护进程二进制与日志均安装在 root:wheel 所有的系统目录，防止普通用户篡改提权或符号链接攻击
-    let plist = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>{label}</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>{exe}</string>
-        <string>--daemon</string>
-        <string>--data-dir</string>
-        <string>{data_dir}</string>
-    </array>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <true/>
-    <key>StandardOutPath</key>
-    <string>{log}</string>
-    <key>StandardErrorPath</key>
-    <string>{log}</string>
-</dict>
-</plist>
-"#,
-        label = DAEMON_LABEL,
-        exe = xml_escape(DAEMON_HELPER_PATH),
-        data_dir = xml_escape(&data_dir_str),
-        log = xml_escape(DAEMON_LOG_PATH),
-    );
-
-    let plist_sha256 = route_ctl::sha256_hex(plist.as_bytes());
-    let tmp_plist = write_new_secure_temp_file("chnroute_daemon", "plist", plist.as_bytes())?;
-
-    let helper_tmp = format!("{}.tmp", DAEMON_HELPER_PATH);
-    let plist_tmp = format!("{}.tmp", DAEMON_PLIST_PATH);
-
-    // 提权后在 root 侧校验二进制与 plist 的 SHA-256，彻底阻断临时文件 TOCTOU 篡改
-    let cmd = format!(
-        "/bin/mkdir -p {helper_dir} {log_dir} \
-&& /usr/sbin/chown root:wheel {helper_dir} {log_dir} \
-&& /bin/chmod 755 {helper_dir} {log_dir} \
-&& /bin/cp {src_exe} {helper_tmp} \
-&& /usr/sbin/chown root:wheel {helper_tmp} \
-&& /bin/chmod 755 {helper_tmp} \
-&& [ \"$(/usr/bin/shasum -a 256 {helper_tmp} | /usr/bin/awk '{{print $1}}')\" = {exe_sha} ] \
-&& /bin/mv -f {helper_tmp} {helper_dst} \
-&& /bin/cp {src_plist} {plist_tmp} \
-&& /usr/sbin/chown root:wheel {plist_tmp} \
-&& /bin/chmod 644 {plist_tmp} \
-&& [ \"$(/usr/bin/shasum -a 256 {plist_tmp} | /usr/bin/awk '{{print $1}}')\" = {plist_sha} ] \
-&& /bin/mv -f {plist_tmp} {plist_dst} \
-&& (/bin/launchctl bootout system/{label} >/dev/null 2>&1 || true) \
-&& /bin/launchctl bootstrap system {plist_dst} \
-&& (/bin/launchctl kickstart -k system/{label} >/dev/null 2>&1 || true)",
-        helper_dir = shell_single_quote(DAEMON_HELPER_DIR),
-        log_dir = shell_single_quote(DAEMON_LOG_DIR),
-        src_exe = shell_single_quote(&exe_path.to_string_lossy()),
-        helper_tmp = shell_single_quote(&helper_tmp),
-        helper_dst = shell_single_quote(DAEMON_HELPER_PATH),
-        exe_sha = shell_single_quote(&exe_sha256),
-        src_plist = shell_single_quote(&tmp_plist.to_string_lossy()),
-        plist_tmp = shell_single_quote(&plist_tmp),
-        plist_dst = shell_single_quote(DAEMON_PLIST_PATH),
-        plist_sha = shell_single_quote(&plist_sha256),
-        label = DAEMON_LABEL,
-    );
-
-    let res = run_admin_shell(&cmd);
-    let _ = fs::remove_file(&tmp_plist);
-    res?;
-
-    Ok("已开启「切网自动切换」后台守护，后续切换 Wi-Fi / 热点时将自动免密更新路由".to_string())
-}
-
-pub fn uninstall_daemon() -> Result<String, String> {
-    let cmd = format!(
-        "(/bin/launchctl bootout system/{label} >/dev/null 2>&1 || true) && /bin/rm -f {dst} {helper}",
-        label = DAEMON_LABEL,
-        dst = shell_single_quote(DAEMON_PLIST_PATH),
-        helper = shell_single_quote(DAEMON_HELPER_PATH),
-    );
-    run_admin_shell(&cmd)?;
-    Ok("已停用并卸载「切网自动切换」后台守护".to_string())
 }
 
 fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> Result<String, String> {
@@ -2439,9 +1836,12 @@ mod tests {
         assert!(is_valid_iface_name("utun10.1"));
         assert!(!is_valid_iface_name(""));
         assert!(!is_valid_iface_name("utun9\ndns-add evil.com 1.2.3.4"));
-        assert!(!is_valid_iface_name("utun9 evil"));
-        assert!(!is_valid_iface_name("-utun0"));
-        assert!(!is_valid_iface_name("aaaaaaaaaaaaaaaaa"));
+        #[cfg(target_os = "macos")]
+        {
+            assert!(!is_valid_iface_name("utun9 evil"));
+            assert!(!is_valid_iface_name("-utun0"));
+            assert!(!is_valid_iface_name("aaaaaaaaaaaaaaaaa"));
+        }
     }
 
     #[test]
@@ -2464,13 +1864,6 @@ mod tests {
         assert!(!is_public_chnroute_cidr("192.168.1.0/24"));
         assert!(!is_public_chnroute_cidr("127.0.0.0/8"));
         assert!(!is_public_chnroute_cidr("198.18.0.0/15"));
-    }
-
-    #[test]
-    fn test_applescript_escape_rejects_newlines() {
-        assert!(applescript_escape("echo 'hello'").is_ok());
-        assert!(applescript_escape("echo \"hi\"\nrm -rf /").is_err());
-        assert!(applescript_escape("echo hi\r").is_err());
     }
 
     fn make_temp_app_paths(tag: &str) -> AppPaths {
@@ -2560,7 +1953,7 @@ mod tests {
 
         // Validation guards
         assert!(create_profile(&paths, "   ", None, None, None, None).is_err());
-        assert!(update_profile(&paths, "home", None, None, None, Some("bad iface".to_string())).is_err());
+        assert!(update_profile(&paths, "home", None, None, None, Some("bad\niface".to_string())).is_err());
 
         // Delete down to 1 profile, then deleting the last must fail
         delete_profile(&paths, &dup_id).unwrap();

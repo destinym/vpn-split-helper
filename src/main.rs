@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dns;
+mod fsutil;
 mod network;
+mod platform;
 mod route_ctl;
 
 use network::{
@@ -11,7 +14,6 @@ use network::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, State, Wry};
@@ -323,11 +325,7 @@ fn open_external_url(url: String) -> Result<(), String> {
     if url != RELEASES_URL && !url.starts_with(ALLOWED_PREFIX) {
         return Err("仅允许打开项目官方 GitHub 页面".to_string());
     }
-    Command::new("/usr/bin/open")
-        .args(["--", &url])
-        .spawn()
-        .map_err(|e| format!("打开链接失败：{}", e))?;
-    Ok(())
+    platform::open_url(&url)
 }
 
 #[tauri::command]
@@ -378,6 +376,27 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+fn write_cli_result(out_file: Option<&str>, result: Result<String, String>) -> ! {
+    match result {
+        Ok(summary) => {
+            if let Some(p) = out_file {
+                let _ = std::fs::write(p, &summary);
+            } else {
+                println!("{}", summary);
+            }
+            std::process::exit(0);
+        }
+        Err(err) => {
+            if let Some(p) = out_file {
+                let _ = std::fs::write(p, &err);
+            } else {
+                eprintln!("{}", err);
+            }
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     if let Some(arg) = args.next() {
@@ -387,24 +406,19 @@ fn main() {
                 std::process::exit(2);
             };
             let mut expected_sha256: Option<String> = None;
+            let mut out_file: Option<String> = None;
             while let Some(flag) = args.next() {
                 if flag == "--sha256" {
                     expected_sha256 = args.next();
+                } else if flag == "--out" {
+                    out_file = args.next();
                 }
             }
-            match route_ctl::apply_route_batch_file(
+            let res = route_ctl::apply_route_batch_file(
                 Path::new(&batch_file),
                 expected_sha256.as_deref(),
-            ) {
-                Ok(summary) => {
-                    println!("{}", summary);
-                    std::process::exit(0);
-                }
-                Err(err) => {
-                    eprintln!("{}", err);
-                    std::process::exit(1);
-                }
-            }
+            );
+            write_cli_result(out_file.as_deref(), res);
         } else if arg == "--daemon" {
             let mut data_dir: Option<PathBuf> = None;
             while let Some(flag) = args.next() {
@@ -419,6 +433,41 @@ fn main() {
                 None => AppPaths::init(),
             };
             run_autoswitch_daemon(&paths);
+        } else {
+            #[cfg(windows)]
+            if arg == "--install-daemon" {
+                let mut data_dir: Option<PathBuf> = None;
+                let mut src_exe: Option<PathBuf> = None;
+                let mut expected_sha256: Option<String> = None;
+                let mut out_file: Option<String> = None;
+                while let Some(flag) = args.next() {
+                    if flag == "--data-dir" {
+                        data_dir = args.next().map(PathBuf::from);
+                    } else if flag == "--src-exe" {
+                        src_exe = args.next().map(PathBuf::from);
+                    } else if flag == "--sha256" {
+                        expected_sha256 = args.next();
+                    } else if flag == "--out" {
+                        out_file = args.next();
+                    }
+                }
+                let res = match (data_dir, src_exe) {
+                    (Some(d), Some(e)) => {
+                        platform::handle_install_daemon_elevated(&d, &e, expected_sha256.as_deref())
+                    }
+                    _ => Err("缺少 --data-dir 或 --src-exe 参数".to_string()),
+                };
+                write_cli_result(out_file.as_deref(), res);
+            } else if arg == "--uninstall-daemon" {
+                let mut out_file: Option<String> = None;
+                while let Some(flag) = args.next() {
+                    if flag == "--out" {
+                        out_file = args.next();
+                    }
+                }
+                let res = platform::handle_uninstall_daemon_elevated();
+                write_cli_result(out_file.as_deref(), res);
+            }
         }
     }
 
@@ -442,6 +491,7 @@ fn main() {
                 items.push(check_help.clone());
             }
 
+            #[cfg(target_os = "macos")]
             let app_submenu = Submenu::with_items(
                 app,
                 "VPN 分流助手",
@@ -454,6 +504,17 @@ fn main() {
                     &PredefinedMenuItem::hide(app, None)?,
                     &PredefinedMenuItem::hide_others(app, None)?,
                     &PredefinedMenuItem::show_all(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::quit(app, None)?,
+                ],
+            )?;
+            #[cfg(not(target_os = "macos"))]
+            let app_submenu = Submenu::with_items(
+                app,
+                "文件",
+                true,
+                &[
+                    &check_app,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::quit(app, None)?,
                 ],
@@ -501,7 +562,7 @@ fn main() {
                 let _ = app.emit("menu-check-update", ());
             }
             "open-github" => {
-                let _ = Command::new("/usr/bin/open").arg(RELEASES_URL).spawn();
+                let _ = platform::open_url(RELEASES_URL);
             }
             _ => {}
         })

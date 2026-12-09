@@ -18,11 +18,14 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            args: '--target aarch64-apple-darwin'
+            args: '--target aarch64-apple-darwin --bundles app,dmg'
             rust_target: 'aarch64-apple-darwin'
           - platform: macos-latest
-            args: '--target x86_64-apple-darwin'
+            args: '--target x86_64-apple-darwin --bundles app,dmg'
             rust_target: 'x86_64-apple-darwin'
+          - platform: windows-latest
+            args: '--target x86_64-pc-windows-msvc --bundles nsis'
+            rust_target: 'x86_64-pc-windows-msvc'
 
     runs-on: ${{ matrix.platform }}
 
@@ -41,11 +44,18 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
 
+      - name: Run unit tests
+        run: cargo test --locked
+
       - name: Sync version from git tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          python3 - <<'PY'
+          PYTHON="python3"
+          if ! python3 --version >/dev/null 2>&1; then
+            PYTHON="python"
+          fi
+          "$PYTHON" - <<'PY'
           import json, os, re
 
           v = (os.environ.get("GITHUB_REF_NAME") or "").lstrip("v")
@@ -80,7 +90,11 @@ jobs:
         shell: bash
         run: |
           TAG="${GITHUB_REF_NAME:-HEAD}"
-          NOTES="$(python3 scripts/gen_changelog.py --release "$TAG")"
+          PYTHON="python3"
+          if ! python3 --version >/dev/null 2>&1; then
+            PYTHON="python"
+          fi
+          NOTES="$("$PYTHON" scripts/gen_changelog.py --release "$TAG")"
           {
             echo "body<<__CHANGELOG_EOF__"
             echo "$NOTES"

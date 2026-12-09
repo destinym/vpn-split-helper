@@ -2,10 +2,10 @@
 
 # VPN Split Helper
 
-**Lightweight macOS native local split-tunneling utility built with Tauri 2 + Rust**
+**Lightweight macOS & Windows native local split-tunneling utility built with Tauri 2 + Rust**
 
 [![Latest Release](https://img.shields.io/github/v/release/destinym/vpn-split-helper?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%2F%20Intel)-lightgrey?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
 [![Apple Notarized](https://img.shields.io/badge/Apple-Signed%20%26%20Notarized-success?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](https://opensource.org/licenses/MIT)
 
@@ -15,9 +15,9 @@
 
 ---
 
-**VPN Split Helper** solves the classic macOS VPN dilemma: slow domestic websites when connected to a global VPN, or routing conflicts when running both an external VPN and a corporate Zero-Trust / internal VPN at the same time.
+**VPN Split Helper** solves the classic macOS & Windows VPN dilemma: slow domestic websites when connected to a global VPN, or routing conflicts when running both an external VPN and a corporate Zero-Trust / internal VPN at the same time.
 
-Powered directly by macOS `PF_ROUTE` kernel raw sockets, it applies and restores **7,400+ routing rules in milliseconds** — packaged in a tiny ~7.5 MB native app with zero bloat.
+Powered directly by macOS `PF_ROUTE` kernel raw sockets and Windows IP Helper API (`CreateIpForwardEntry2`), it applies and restores **7,400+ routing rules in milliseconds** with zero bloat.
 
 ## ✨ Key Features
 
@@ -28,12 +28,12 @@ Powered directly by macOS `PF_ROUTE` kernel raw sockets, it applies and restores
   - **Direct (Local Physical Gateway `en0` / `en1`)**: 7,400+ domestic IP CIDRs (`chnroute`) + custom direct domains for full-speed local access.
   - **Global VPN (`utun*`)**: International & default traffic routed smoothly through your primary VPN tunnel.
   - **Corporate / Zero-Trust VPN (`utun*`)**: Custom internal domains and CIDRs routed cleanly to your company Zero-Trust / enterprise VPN interface without conflicts.
-- **Wildcard Split DNS (`/etc/resolver`)**
-  - Native macOS `/etc/resolver` integration for wildcard domain matching (e.g., `*.corp.internal`), ensuring internal services resolve through corporate DNS while keeping normal queries fast.
+- **Wildcard Split DNS (macOS `/etc/resolver` & Windows NRPT)**
+  - Native `/etc/resolver` on macOS and NRPT (`Add-DnsClientNrptRule`) on Windows for wildcard domain matching (e.g., `*.corp.internal`), ensuring internal services resolve through corporate DNS while keeping normal queries fast.
 - **Millisecond Route Apply & Restore**
-  - Communicates directly with the macOS kernel via `PF_ROUTE` raw sockets in a single elevated process, instead of spawning thousands of slow `/sbin/route` subprocesses.
+  - Communicates directly with the OS kernel routing APIs in a single elevated process, instead of spawning thousands of slow `route` subprocesses.
 - **Event-Driven Auto-Switch Daemon (0% Idle CPU)**
-  - Optional `LaunchDaemon` monitors kernel `PF_ROUTE` network events via `poll()`. Automatically reapplies or switches routes silently (no password prompts) when switching Wi-Fi, tethering to a hotspot, or waking from sleep.
+  - Optional `LaunchDaemon` on macOS (`PF_ROUTE`) or SYSTEM Scheduled Task on Windows (`NotifyRouteChange2` / `NotifyIpInterfaceChange`). Automatically reapplies or switches routes silently when switching Wi-Fi, tethering to a hotspot, or waking from sleep.
 - **One-Click Route Verification & Latency Test**
   - Built-in batch diagnostics displaying resolved IP, matched route mode, egress interface, and ICMP/TCP latency at a glance.
 - **Apple Signed & Notarized + In-App Auto-Updater**
@@ -42,22 +42,29 @@ Powered directly by macOS `PF_ROUTE` kernel raw sockets, it applies and restores
 
 ## 📦 Download & Install
 
-Download the latest `.dmg` installer from [GitHub Releases](https://github.com/destinym/vpn-split-helper/releases/latest):
+Download the latest installer from [GitHub Releases](https://github.com/destinym/vpn-split-helper/releases/latest):
 
-| Architecture | Package |
+| Platform / Architecture | Package |
 | :--- | :--- |
-| **Apple Silicon (M1 – M4)** | `VPNSplitHelper_*_aarch64.dmg` |
-| **Intel Mac** | `VPNSplitHelper_*_x64.dmg` |
+| **macOS Apple Silicon (M1 – M4)** | `VPNSplitHelper_*_aarch64.dmg` |
+| **macOS Intel** | `VPNSplitHelper_*_x64.dmg` |
+| **Windows 10 / 11 (x64)** | `VPNSplitHelper_*_x64-setup.exe` |
 
+**macOS**:
 1. Open the downloaded `.dmg` and drag **VPNSplitHelper** into your `Applications` folder.
-2. Launch the app directly — starting from `v0.0.8`, releases are **Apple code-signed and notarized**, so no Gatekeeper workarounds are required.
+2. Launch the app directly — starting from `v0.0.8`, macOS releases are **Apple code-signed and notarized**, so no Gatekeeper workarounds are required.
+
+**Windows**:
+1. Run the downloaded `*-setup.exe` installer (Windows builds are not Authenticode-signed yet; if SmartScreen prompts, click **More info → Run anyway**).
+2. Enabling/disabling split routes or installing the background daemon will prompt for UAC administrator approval.
+3. **VPN Client Notes**: If direct domestic routes time out while your VPN is connected, disable **Kill Switch / Firewall Leak Protection** in your VPN client. If wildcard Split DNS (`*.domain`) fails to resolve, disable **DNS Leak Protection** in your VPN client so queries to your local router DNS are not blocked.
 
 > **Note for older builds (`< v0.0.8`) or self-built unsigned binaries**: If macOS reports the app cannot be verified, run `xattr -cr /Applications/VPNSplitHelper.app` after moving it to `Applications`.
 
 ## 🛠️ Build from Source
 
 ### Prerequisites
-- macOS with Xcode Command Line Tools
+- macOS (Xcode Command Line Tools) or Windows 10/11 (Visual Studio C++ Build Tools + WebView2)
 - [Rust](https://www.rust-lang.org/tools/install) (stable toolchain)
 - Tauri CLI (`cargo install tauri-cli`)
 
@@ -69,6 +76,9 @@ cargo test
 
 # Build macOS .app bundle locally (ad-hoc signed)
 PATH="/usr/bin:$PATH" APPLE_SIGNING_IDENTITY="-" cargo tauri build --bundles app
+
+# Build Windows NSIS installer locally
+cargo tauri build --bundles nsis
 ```
 
 ## 📋 Changelog
