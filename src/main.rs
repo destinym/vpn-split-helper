@@ -4,9 +4,10 @@ mod network;
 mod route_ctl;
 
 use network::{
-    build_status_json, disable_split, enable_split, install_daemon, json_escape, json_string_array,
-    run_autoswitch_daemon, save_corp_routes, save_custom_routes, save_test_targets,
-    test_route_json, uninstall_daemon, update_chnroute_list, AppPaths,
+    build_status_json, create_profile, delete_profile, disable_split, enable_split, install_daemon,
+    json_escape, json_string_array, run_autoswitch_daemon, save_corp_routes, save_custom_routes,
+    save_test_targets, switch_profile, test_route_json, uninstall_daemon, update_chnroute_list,
+    update_profile, AppPaths,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -53,6 +54,12 @@ struct IpcRequest {
     targets: Option<Vec<String>>,
     #[serde(default)]
     target: Option<String>,
+    #[serde(default)]
+    profile_id: Option<String>,
+    #[serde(default)]
+    profile_name: Option<String>,
+    #[serde(default)]
+    copy_from_id: Option<String>,
 }
 
 fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
@@ -150,6 +157,95 @@ fn dispatch_ipc(paths: &AppPaths, op_lock: &Mutex<()>, body: &str) -> String {
             let res = {
                 let _g = op_lock.lock().unwrap();
                 install_daemon(paths)
+            };
+            let status = build_status_json(paths);
+            let (ok, msg) = match res {
+                Ok(m) => (true, m),
+                Err(e) => (false, e),
+            };
+            format!(
+                "{{\"ok\":{},\"message\":{},\"status\":{}}}",
+                ok,
+                json_escape(&msg),
+                status
+            )
+        }
+        "switch_profile" => {
+            let pid = req.profile_id.unwrap_or_default();
+            let gw = req.gateway;
+            let res = {
+                let _g = op_lock.lock().unwrap();
+                switch_profile(paths, &pid, gw.as_deref())
+            };
+            let status = build_status_json(paths);
+            let (ok, msg) = match res {
+                Ok(m) => (true, m),
+                Err(e) => (false, e),
+            };
+            format!(
+                "{{\"ok\":{},\"message\":{},\"status\":{}}}",
+                ok,
+                json_escape(&msg),
+                status
+            )
+        }
+        "create_profile" => {
+            let name = req.profile_name.unwrap_or_default();
+            let copy_from = req.copy_from_id;
+            let res = {
+                let _g = op_lock.lock().unwrap();
+                create_profile(
+                    paths,
+                    &name,
+                    copy_from.as_deref(),
+                    req.custom_routes,
+                    req.corp_routes,
+                    req.corp_interface,
+                )
+            };
+            let status = build_status_json(paths);
+            let (ok, msg, new_id) = match res {
+                Ok((id, m)) => (true, m, id),
+                Err(e) => (false, e, String::new()),
+            };
+            format!(
+                "{{\"ok\":{},\"message\":{},\"profile_id\":{},\"status\":{}}}",
+                ok,
+                json_escape(&msg),
+                json_escape(&new_id),
+                status
+            )
+        }
+        "update_profile" => {
+            let pid = req.profile_id.unwrap_or_default();
+            let res = {
+                let _g = op_lock.lock().unwrap();
+                update_profile(
+                    paths,
+                    &pid,
+                    req.profile_name.as_deref(),
+                    req.custom_routes,
+                    req.corp_routes,
+                    req.corp_interface,
+                )
+            };
+            let status = build_status_json(paths);
+            let (ok, msg) = match res {
+                Ok(m) => (true, m),
+                Err(e) => (false, e),
+            };
+            format!(
+                "{{\"ok\":{},\"message\":{},\"status\":{}}}",
+                ok,
+                json_escape(&msg),
+                status
+            )
+        }
+        "delete_profile" => {
+            let pid = req.profile_id.unwrap_or_default();
+            let res = {
+                let _g = op_lock.lock().unwrap();
+                delete_profile(paths, &pid)
             };
             let status = build_status_json(paths);
             let (ok, msg) = match res {

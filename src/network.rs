@@ -1,4 +1,5 @@
 use crate::route_ctl;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -47,6 +48,7 @@ pub struct AppPaths {
     pub custom_file: PathBuf,
     pub corp_file: PathBuf,
     pub targets_file: PathBuf,
+    pub profiles_file: PathBuf,
 }
 
 const DEFAULT_TEST_TARGETS: &[&str] = &[
@@ -99,6 +101,7 @@ impl AppPaths {
             custom_file: data_dir.join("custom_routes.txt"),
             corp_file: data_dir.join("corp_routes.txt"),
             targets_file: data_dir.join("test_targets.txt"),
+            profiles_file: data_dir.join("profiles.json"),
             data_dir,
         }
     }
@@ -512,15 +515,334 @@ fn load_lines_file(path: &Path) -> Vec<String> {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RouteProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub custom_routes: Vec<String>,
+    #[serde(default)]
+    pub corp_routes: Vec<String>,
+    #[serde(default)]
+    pub corp_interface: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProfileStore {
+    pub active_id: String,
+    pub profiles: Vec<RouteProfile>,
+}
+
+fn sanitize_profile_name(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("配置名称不能为空".to_string());
+    }
+    if trimmed.chars().count() > 32 {
+        return Err("配置名称不能超过 32 个字符".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_control()) {
+        return Err("配置名称包含非法控制字符".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn sanitize_corp_iface_optional(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if !is_valid_iface_name(trimmed) {
+        return Err(format!("公司内网 VPN 网卡名格式不正确：{}", trimmed));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn sync_active_profile_files(paths: &AppPaths, store: &ProfileStore) {
+    if let Some(active) = store.profiles.iter().find(|p| p.id == store.active_id) {
+        let _ = fs::write(&paths.custom_file, active.custom_routes.join("\n"));
+        let _ = fs::write(&paths.corp_file, active.corp_routes.join("\n"));
+    }
+}
+
+fn save_profile_store(paths: &AppPaths, store: &ProfileStore) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(store)
+        .map_err(|e| format!("序列化配置失败：{}", e))?;
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_path = paths
+        .data_dir
+        .join(format!(".profiles.{}.{}.tmp", std::process::id(), ts));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(O_NOFOLLOW)
+        .mode(0o644)
+        .open(&tmp_path)
+        .map_err(|e| format!("创建临时配置文件失败：{}", e))?;
+    if let Err(e) = file.write_all(json.as_bytes()) {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("写入配置文件失败：{}", e));
+    }
+    let _ = file.sync_all();
+    drop(file);
+    if let Err(e) = fs::rename(&tmp_path, &paths.profiles_file) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("保存配置文件失败：{}", e));
+    }
+    sync_active_profile_files(paths, store);
+    Ok(())
+}
+
+pub fn load_profile_store(paths: &AppPaths) -> ProfileStore {
+    if let Ok(content) = read_to_string_nofollow(&paths.profiles_file) {
+        if let Ok(mut store) = serde_json::from_str::<ProfileStore>(&content) {
+            if !store.profiles.is_empty() {
+                for p in &mut store.profiles {
+                    p.custom_routes = parse_custom_entries(&p.custom_routes);
+                    p.corp_routes = parse_custom_entries(&p.corp_routes);
+                    let trimmed_iface = p.corp_interface.trim();
+                    p.corp_interface = if is_valid_iface_name(trimmed_iface) {
+                        trimmed_iface.to_string()
+                    } else {
+                        String::new()
+                    };
+                }
+                if !store.profiles.iter().any(|p| p.id == store.active_id) {
+                    store.active_id = store.profiles[0].id.clone();
+                }
+                return store;
+            }
+        }
+    }
+
+    // 首次升级或初次运行：创建「公司」与「家」两个默认场景，并将原有规则无缝迁移到「公司」
+    let legacy_custom = load_custom_entries(&paths.custom_file);
+    let legacy_corp = load_custom_entries(&paths.corp_file);
+    let store = ProfileStore {
+        active_id: "office".to_string(),
+        profiles: vec![
+            RouteProfile {
+                id: "office".to_string(),
+                name: "公司".to_string(),
+                custom_routes: legacy_custom,
+                corp_routes: legacy_corp,
+                corp_interface: String::new(),
+            },
+            RouteProfile {
+                id: "home".to_string(),
+                name: "家".to_string(),
+                custom_routes: Vec::new(),
+                corp_routes: Vec::new(),
+                corp_interface: String::new(),
+            },
+        ],
+    };
+    let _ = save_profile_store(paths, &store);
+    store
+}
+
+fn active_profile_from_store(store: &ProfileStore) -> &RouteProfile {
+    store
+        .profiles
+        .iter()
+        .find(|p| p.id == store.active_id)
+        .unwrap_or(&store.profiles[0])
+}
+
+fn generate_profile_id(existing: &[RouteProfile]) -> String {
+    let base = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    for suffix in 0..100u32 {
+        let cand = if suffix == 0 {
+            format!("p_{}", base)
+        } else {
+            format!("p_{}_{}", base, suffix)
+        };
+        if !existing.iter().any(|p| p.id == cand) {
+            return cand;
+        }
+    }
+    format!("p_{}_{}", base, std::process::id())
+}
+
+pub fn create_profile(
+    paths: &AppPaths,
+    raw_name: &str,
+    copy_from_id: Option<&str>,
+    custom_routes: Option<Vec<String>>,
+    corp_routes: Option<Vec<String>>,
+    corp_interface: Option<String>,
+) -> Result<(String, String), String> {
+    let name = sanitize_profile_name(raw_name)?;
+    let mut store = load_profile_store(paths);
+    if store.profiles.len() >= 20 {
+        return Err("最多支持创建 20 个配置场景".to_string());
+    }
+    let copied = copy_from_id.and_then(|cid| store.profiles.iter().find(|p| p.id == cid).cloned());
+
+    let final_custom = match custom_routes {
+        Some(list) => parse_custom_entries(&list),
+        None => copied
+            .as_ref()
+            .map(|p| p.custom_routes.clone())
+            .unwrap_or_default(),
+    };
+    let final_corp = match corp_routes {
+        Some(list) => parse_custom_entries(&list),
+        None => copied
+            .as_ref()
+            .map(|p| p.corp_routes.clone())
+            .unwrap_or_default(),
+    };
+    let final_iface = match corp_interface {
+        Some(raw) => sanitize_corp_iface_optional(&raw)?,
+        None => copied
+            .as_ref()
+            .map(|p| p.corp_interface.clone())
+            .unwrap_or_default(),
+    };
+
+    let id = generate_profile_id(&store.profiles);
+    store.profiles.push(RouteProfile {
+        id: id.clone(),
+        name: name.clone(),
+        custom_routes: final_custom,
+        corp_routes: final_corp,
+        corp_interface: final_iface,
+    });
+    save_profile_store(paths, &store)?;
+    Ok((id, format!("已创建配置「{}」", name)))
+}
+
+pub fn update_profile(
+    paths: &AppPaths,
+    profile_id: &str,
+    raw_name: Option<&str>,
+    custom_routes: Option<Vec<String>>,
+    corp_routes: Option<Vec<String>>,
+    corp_interface: Option<String>,
+) -> Result<String, String> {
+    let mut store = load_profile_store(paths);
+    let Some(profile) = store.profiles.iter_mut().find(|p| p.id == profile_id) else {
+        return Err("未找到指定的配置".to_string());
+    };
+    if let Some(name_in) = raw_name {
+        profile.name = sanitize_profile_name(name_in)?;
+    }
+    if let Some(list) = custom_routes {
+        profile.custom_routes = parse_custom_entries(&list);
+    }
+    if let Some(list) = corp_routes {
+        profile.corp_routes = parse_custom_entries(&list);
+    }
+    if let Some(iface_in) = corp_interface {
+        profile.corp_interface = sanitize_corp_iface_optional(&iface_in)?;
+    }
+    let updated_name = profile.name.clone();
+    save_profile_store(paths, &store)?;
+    Ok(format!("已保存配置「{}」", updated_name))
+}
+
+pub fn delete_profile(paths: &AppPaths, profile_id: &str) -> Result<String, String> {
+    let mut store = load_profile_store(paths);
+    if store.profiles.len() <= 1 {
+        return Err("至少需要保留一个配置".to_string());
+    }
+    let Some(pos) = store.profiles.iter().position(|p| p.id == profile_id) else {
+        return Err("未找到指定的配置".to_string());
+    };
+    if store.active_id == profile_id && load_state(paths).is_some() {
+        return Err("当前配置正在生效中，请先切换到其他配置再删除".to_string());
+    }
+    let removed = store.profiles.remove(pos);
+    if store.active_id == profile_id {
+        store.active_id = store.profiles[0].id.clone();
+    }
+    save_profile_store(paths, &store)?;
+    Ok(format!("已删除配置「{}」", removed.name))
+}
+
+pub fn switch_profile(
+    paths: &AppPaths,
+    profile_id: &str,
+    gateway_opt: Option<&str>,
+) -> Result<String, String> {
+    let mut store = load_profile_store(paths);
+    let Some(target) = store.profiles.iter().find(|p| p.id == profile_id).cloned() else {
+        return Err("未找到指定的配置".to_string());
+    };
+
+    let prev_store = store.clone();
+    let is_split_active = if let Some(st) = load_state(paths) {
+        let sample = if st.sample_cidr.is_empty() {
+            "1.0.1.0/24".to_string()
+        } else {
+            st.sample_cidr.clone()
+        };
+        let (_, daemon_running) = daemon_status();
+        check_route_active(&sample, &st.gateway) || daemon_running
+    } else {
+        false
+    };
+
+    store.active_id = target.id.clone();
+    save_profile_store(paths, &store)?;
+
+    if !is_split_active {
+        return Ok(format!("已切换到配置「{}」", target.name));
+    }
+
+    let gw = gateway_opt
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| get_physical_interfaces().first().map(|i| i.gateway.clone()))
+        .or_else(|| load_state(paths).map(|s| s.gateway))
+        .unwrap_or_default();
+
+    if gw.is_empty() {
+        let _ = save_profile_store(paths, &prev_store);
+        return Err("未检测到当前物理网卡网关，无法应用新配置".to_string());
+    }
+
+    match enable_split(
+        paths,
+        &gw,
+        Some(target.custom_routes.clone()),
+        Some(target.corp_routes.clone()),
+        Some(target.corp_interface.clone()),
+    ) {
+        Ok(detail) => Ok(format!("已切换到「{}」· {}", target.name, detail)),
+        Err(err) => {
+            // 应用失败（例如取消密码授权或未连公司内网 VPN）时回滚当前选中配置，保证界面与内核路由一致
+            let _ = save_profile_store(paths, &prev_store);
+            Err(format!("切换到「{}」失败：{}", target.name, err))
+        }
+    }
+}
+
 pub fn save_custom_routes(paths: &AppPaths, routes: &[String]) -> Vec<String> {
     let valid = parse_custom_entries(routes);
-    let _ = fs::write(&paths.custom_file, valid.join("\n"));
+    let mut store = load_profile_store(paths);
+    if let Some(active) = store.profiles.iter_mut().find(|p| p.id == store.active_id) {
+        active.custom_routes = valid.clone();
+    }
+    let _ = save_profile_store(paths, &store);
     valid
 }
 
 pub fn save_corp_routes(paths: &AppPaths, routes: &[String]) -> Vec<String> {
     let valid = parse_custom_entries(routes);
-    let _ = fs::write(&paths.corp_file, valid.join("\n"));
+    let mut store = load_profile_store(paths);
+    if let Some(active) = store.profiles.iter_mut().find(|p| p.id == store.active_id) {
+        active.corp_routes = valid.clone();
+    }
+    let _ = save_profile_store(paths, &store);
     valid
 }
 
@@ -1026,8 +1348,15 @@ pub fn build_status_json(paths: &AppPaths) -> String {
     let vpn = detect_vpn_status();
 
     let chnroutes = load_lines_file(&paths.chnroute_file);
-    let custom_routes = load_custom_entries(&paths.custom_file);
-    let corp_routes = load_custom_entries(&paths.corp_file);
+    let profile_store = load_profile_store(paths);
+    let active_profile = active_profile_from_store(&profile_store);
+    let custom_routes = active_profile.custom_routes.clone();
+    let corp_routes = active_profile.corp_routes.clone();
+    let active_corp_interface = active_profile.corp_interface.clone();
+    let active_profile_id = active_profile.id.clone();
+    let active_profile_name = active_profile.name.clone();
+    let profiles_json =
+        serde_json::to_string(&profile_store.profiles).unwrap_or_else(|_| "[]".to_string());
     let test_targets = load_test_targets(paths);
     let updated_at = format_file_mtime(&paths.chnroute_file);
 
@@ -1082,7 +1411,7 @@ pub fn build_status_json(paths: &AppPaths) -> String {
         .collect();
 
     format!(
-        "{{\"enabled\":{},\"gateway_mismatch\":{},\"active_gateway\":{},\"active_count\":{},\"enabled_at\":{},\"interfaces\":[{}],\"detected_gateway\":{},\"vpn\":{{\"active\":{},\"interfaces\":{},\"corp_interfaces\":{},\"default_interface\":{},\"default_gateway\":{}}},\"chnroute_count\":{},\"chnroute_updated_at\":{},\"custom_routes\":{},\"corp_routes\":{},\"test_targets\":{},\"daemon_installed\":{},\"daemon_running\":{},\"data_dir\":{}}}",
+        "{{\"enabled\":{},\"gateway_mismatch\":{},\"active_gateway\":{},\"active_count\":{},\"enabled_at\":{},\"interfaces\":[{}],\"detected_gateway\":{},\"vpn\":{{\"active\":{},\"interfaces\":{},\"corp_interfaces\":{},\"default_interface\":{},\"default_gateway\":{}}},\"chnroute_count\":{},\"chnroute_updated_at\":{},\"custom_routes\":{},\"corp_routes\":{},\"corp_interface\":{},\"active_profile_id\":{},\"active_profile_name\":{},\"profiles\":{},\"test_targets\":{},\"daemon_installed\":{},\"daemon_running\":{},\"data_dir\":{}}}",
         enabled,
         gateway_mismatch,
         json_escape(&active_gateway),
@@ -1099,6 +1428,10 @@ pub fn build_status_json(paths: &AppPaths) -> String {
         json_escape(&updated_at),
         json_string_array(&custom_routes),
         json_string_array(&corp_routes),
+        json_escape(&active_corp_interface),
+        json_escape(&active_profile_id),
+        json_escape(&active_profile_name),
+        profiles_json,
         json_string_array(&test_targets),
         daemon_installed,
         daemon_running,
@@ -1173,15 +1506,31 @@ pub fn enable_split(
         resolve_custom_entries_to_cidrs(&corp_entries, &[]);
     let corp_cidrs = parse_valid_cidrs(corp_cidrs_raw);
 
-    let corp_iface = corp_iface_opt
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| detect_vpn_status().corp_interfaces.into_iter().next())
-        .unwrap_or_default();
+    let corp_iface_override = match corp_iface_opt {
+        Some(raw) => {
+            let sanitized = sanitize_corp_iface_optional(&raw)?;
+            let mut store = load_profile_store(paths);
+            if let Some(active) = store.profiles.iter_mut().find(|p| p.id == store.active_id) {
+                active.corp_interface = sanitized.clone();
+            }
+            let _ = save_profile_store(paths, &store);
+            sanitized
+        }
+        None => {
+            let store = load_profile_store(paths);
+            active_profile_from_store(&store).corp_interface.clone()
+        }
+    };
 
-    if !corp_iface.is_empty() && !is_valid_iface_name(&corp_iface) {
-        return Err(format!("公司内网 VPN 网卡名格式不正确：{}", corp_iface));
-    }
+    let corp_iface = if !corp_iface_override.is_empty() {
+        corp_iface_override
+    } else {
+        detect_vpn_status()
+            .corp_interfaces
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+    };
 
     if !corp_cidrs.is_empty() && corp_iface.is_empty() {
         return Err(
@@ -1788,10 +2137,24 @@ fn apply_split_direct_as_root(paths: &AppPaths, old: &SavedState, gw: &str) -> R
     let corp_entries = load_custom_entries(&paths.corp_file);
     let (corp_cidrs_raw, _, _) = resolve_custom_entries_to_cidrs(&corp_entries, &[]);
     let corp_cidrs = parse_valid_cidrs(corp_cidrs_raw);
-    let corp_iface = detect_vpn_status()
-        .corp_interfaces
-        .into_iter()
-        .next()
+    let profile_corp_iface = read_to_string_nofollow(&paths.profiles_file)
+        .ok()
+        .and_then(|s| serde_json::from_str::<ProfileStore>(&s).ok())
+        .and_then(|store| {
+            store
+                .profiles
+                .into_iter()
+                .find(|p| p.id == store.active_id)
+                .map(|p| p.corp_interface.trim().to_string())
+        })
+        .filter(|s| !s.is_empty() && is_valid_iface_name(s));
+    let corp_iface = profile_corp_iface
+        .or_else(|| {
+            detect_vpn_status()
+                .corp_interfaces
+                .into_iter()
+                .next()
+        })
         .unwrap_or_default();
 
     let corp_set: HashSet<String> = corp_cidrs.iter().cloned().collect();
@@ -2108,5 +2471,102 @@ mod tests {
         assert!(applescript_escape("echo 'hello'").is_ok());
         assert!(applescript_escape("echo \"hi\"\nrm -rf /").is_err());
         assert!(applescript_escape("echo hi\r").is_err());
+    }
+
+    fn make_temp_app_paths(tag: &str) -> AppPaths {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = env::temp_dir().join(format!("chnroute_test_{}_{}_{}", tag, std::process::id(), ts));
+        fs::create_dir_all(&dir).unwrap();
+        AppPaths::from_data_dir(dir)
+    }
+
+    #[test]
+    fn test_profile_migration_from_legacy_files() {
+        let paths = make_temp_app_paths("migrate");
+        fs::write(&paths.custom_file, "*.corp.local\n10.10.0.0/16\n").unwrap();
+        fs::write(&paths.corp_file, "git.corp.local\n").unwrap();
+
+        let store = load_profile_store(&paths);
+        assert_eq!(store.active_id, "office");
+        assert_eq!(store.profiles.len(), 2);
+        assert_eq!(store.profiles[0].name, "公司");
+        assert_eq!(
+            store.profiles[0].custom_routes,
+            vec!["*.corp.local", "10.10.0.0/16"]
+        );
+        assert_eq!(store.profiles[0].corp_routes, vec!["git.corp.local"]);
+        assert_eq!(store.profiles[1].name, "家");
+        assert!(store.profiles[1].custom_routes.is_empty());
+        assert!(store.profiles[1].corp_routes.is_empty());
+        assert!(paths.profiles_file.exists());
+
+        let _ = fs::remove_dir_all(&paths.data_dir);
+    }
+
+    #[test]
+    fn test_profile_crud_and_switch_sync() {
+        let paths = make_temp_app_paths("crud");
+        let _ = load_profile_store(&paths);
+
+        // Update office & home profiles
+        update_profile(
+            &paths,
+            "office",
+            None,
+            Some(vec!["*.office.internal".to_string()]),
+            Some(vec![]),
+            Some(String::new()),
+        )
+        .unwrap();
+        update_profile(
+            &paths,
+            "home",
+            None,
+            Some(vec!["192.168.1.0/24".to_string()]),
+            Some(vec!["git.office.internal".to_string()]),
+            Some("utun9".to_string()),
+        )
+        .unwrap();
+
+        // Active is still office -> custom_routes.txt should reflect office
+        assert_eq!(
+            load_custom_entries(&paths.custom_file),
+            vec!["*.office.internal"]
+        );
+        assert!(load_custom_entries(&paths.corp_file).is_empty());
+
+        // Switch to home (split is off) -> files sync to home
+        let msg = switch_profile(&paths, "home", None).unwrap();
+        assert!(msg.contains("家"));
+        assert_eq!(
+            load_custom_entries(&paths.custom_file),
+            vec!["192.168.1.0/24"]
+        );
+        assert_eq!(
+            load_custom_entries(&paths.corp_file),
+            vec!["git.office.internal"]
+        );
+
+        // Create a duplicated profile from home
+        let (dup_id, _) = create_profile(&paths, "出差", Some("home"), None, None, None).unwrap();
+        let store = load_profile_store(&paths);
+        assert_eq!(store.profiles.len(), 3);
+        let dup = store.profiles.iter().find(|p| p.id == dup_id).unwrap();
+        assert_eq!(dup.corp_interface, "utun9");
+        assert_eq!(dup.corp_routes, vec!["git.office.internal"]);
+
+        // Validation guards
+        assert!(create_profile(&paths, "   ", None, None, None, None).is_err());
+        assert!(update_profile(&paths, "home", None, None, None, Some("bad iface".to_string())).is_err());
+
+        // Delete down to 1 profile, then deleting the last must fail
+        delete_profile(&paths, &dup_id).unwrap();
+        delete_profile(&paths, "office").unwrap();
+        assert!(delete_profile(&paths, "home").is_err());
+
+        let _ = fs::remove_dir_all(&paths.data_dir);
     }
 }

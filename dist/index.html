@@ -663,6 +663,148 @@
       70% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
       100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
     }
+
+    /* 场景配置一键切换栏 */
+    .profile-bar {
+      padding: 11px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .profile-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      min-width: 0;
+      flex: 1;
+    }
+    .profile-bar-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .profile-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .profile-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: var(--card-sub);
+      color: var(--text);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .profile-pill:hover:not(:disabled):not(.active) {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .profile-pill.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      box-shadow: 0 2px 10px rgba(10, 132, 255, 0.28);
+    }
+    .profile-pill .pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.9;
+    }
+    .profile-inline-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(10, 132, 255, 0.12);
+      color: var(--primary);
+      margin-left: 8px;
+    }
+    .profile-modal-card {
+      max-width: 540px;
+    }
+    .profile-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .profile-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--card-sub);
+      border: 1px solid var(--border);
+    }
+    .profile-row.is-active {
+      border-color: rgba(10, 132, 255, 0.45);
+      background: rgba(10, 132, 255, 0.06);
+    }
+    .profile-row-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .profile-row-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--text);
+    }
+    .profile-row-meta {
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .profile-row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .btn-xs {
+      padding: 4px 9px;
+      font-size: 11.5px;
+      border-radius: 7px;
+    }
+    .btn-danger-soft {
+      background: var(--danger-bg);
+      color: var(--danger);
+      border: 1px solid rgba(220, 38, 38, 0.22);
+    }
+    .btn-danger-soft:hover:not(:disabled) {
+      filter: brightness(0.95);
+    }
+    .profile-form {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .profile-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 10px;
+    }
   </style>
 </head>
 <body>
@@ -696,6 +838,15 @@
 
     <div id="mismatchAlert" class="alert warn"></div>
     <div id="toast" class="alert"></div>
+
+    <!-- 场景配置一键切换 -->
+    <section class="card profile-bar">
+      <div class="profile-bar-left">
+        <span class="profile-bar-label" data-i18n="profileBarLabel">场景配置</span>
+        <div id="profilePills" class="profile-pills"></div>
+      </div>
+      <button id="manageProfilesBtn" class="btn-soft" style="white-space:nowrap;" data-i18n="manageProfiles">管理配置</button>
+    </section>
 
     <!-- 三路出口概览 -->
     <section class="stats-grid">
@@ -771,7 +922,9 @@
     <!-- 网关与自定义网段折叠设置 -->
     <section class="card">
       <details>
-        <summary data-i18n="settingsSummary">网关设置、自定义直连域名 / 网段与使用说明</summary>
+        <summary>
+          <span><span data-i18n="settingsSummary">网关设置、自定义直连域名 / 网段与使用说明</span><span id="settingsProfileBadge" class="profile-inline-badge"></span></span>
+        </summary>
 
         <div class="grid-2">
           <div class="field">
@@ -830,6 +983,18 @@
       </div>
       <button id="openReleasesBtn" class="link-btn" style="font-size:11.5px; color:var(--muted);">GitHub Releases</button>
     </footer>
+  </div>
+
+  <!-- 场景配置管理弹窗 -->
+  <div id="profileModal" class="modal-backdrop">
+    <div id="profileModalCard" class="modal-card profile-modal-card">
+      <div class="modal-header">
+        <span id="profileModalTitle">场景配置管理</span>
+        <button id="profileModalClose" class="modal-close">×</button>
+      </div>
+      <div id="profileModalBody" class="modal-body"></div>
+      <div id="profileModalFooter" class="modal-footer"></div>
+    </div>
   </div>
 
   <!-- 自动更新弹窗 -->
@@ -964,6 +1129,32 @@
         modeDirect: "本地宽带直连",
         modeVpn: "走 VPN 隧道",
         modeCorp: "公司内网 VPN",
+        profileBarLabel: "场景配置",
+        manageProfiles: "管理配置",
+        profileModalTitle: "场景配置管理",
+        profileCreateTitle: "新建场景配置",
+        profileEditTitle: "编辑场景配置",
+        profileNewBtn: "+ 新建配置",
+        profileActiveBadge: "当前",
+        profileRuleSummary: "直连 {direct} 条 · 内网 VPN {corp} 条",
+        profileRuleSummaryIface: "直连 {direct} 条 · 内网 VPN {corp} 条 · 网卡 {iface}",
+        profileEdit: "编辑",
+        profileDuplicate: "复制",
+        profileDelete: "删除",
+        profileConfirmDelete: "确认删除",
+        profileSwitch: "切换",
+        profileNameLabel: "配置名称（如：公司、家、出差）",
+        profileNamePlaceholder: "例如：家",
+        profileSaveBtn: "保存配置",
+        profileSaveApplyBtn: "保存并立即生效",
+        profileCancelBtn: "取消",
+        profileBackBtn: "返回列表",
+        profileSwitchingBusy: "正在切换到「{name}」并更新路由...",
+        profileNameRequired: "请输入配置名称",
+        profileCopySuffix: " 副本",
+        profileEditingBadge: "当前配置：{name}",
+        corpIfaceAutoPlaceholder: "自动识别：{iface}（留空则自动）",
+        profileSwitchHint: "分流开启时，点击上方场景标签即可一键切换并立即更新系统路由",
       },
       en: {
         appTitle: "VPN Split Helper",
@@ -1083,6 +1274,32 @@
         modeDirect: "Direct Local",
         modeVpn: "VPN Tunnel",
         modeCorp: "Corp VPN",
+        profileBarLabel: "Profiles",
+        manageProfiles: "Manage",
+        profileModalTitle: "Manage Profiles",
+        profileCreateTitle: "New Profile",
+        profileEditTitle: "Edit Profile",
+        profileNewBtn: "+ New Profile",
+        profileActiveBadge: "Active",
+        profileRuleSummary: "{direct} direct · {corp} corp VPN",
+        profileRuleSummaryIface: "{direct} direct · {corp} corp VPN · {iface}",
+        profileEdit: "Edit",
+        profileDuplicate: "Duplicate",
+        profileDelete: "Delete",
+        profileConfirmDelete: "Confirm",
+        profileSwitch: "Switch",
+        profileNameLabel: "Profile Name (e.g. Office, Home, Travel)",
+        profileNamePlaceholder: "e.g. Home",
+        profileSaveBtn: "Save Profile",
+        profileSaveApplyBtn: "Save & Apply",
+        profileCancelBtn: "Cancel",
+        profileBackBtn: "Back",
+        profileSwitchingBusy: "Switching to \"{name}\" and updating routes...",
+        profileNameRequired: "Please enter a profile name",
+        profileCopySuffix: " Copy",
+        profileEditingBadge: "Active: {name}",
+        corpIfaceAutoPlaceholder: "Auto: {iface} (leave blank for auto)",
+        profileSwitchHint: "When split routing is active, clicking a profile switches and applies routes in one click",
       },
     };
 
@@ -1129,6 +1346,7 @@
       if (lastStatus) renderStatus(lastStatus);
       renderUpdatePill();
       if (updateModalState) renderUpdateModal();
+      if (profileModalState) renderProfileModal();
     }
 
     function toggleLang() {
@@ -1138,7 +1356,9 @@
     }
 
     let lastStatus = null;
+    let lastActiveProfileId = null;
     let testTargets = [];
+    let profileModalState = null; // { view: "list"|"create"|"edit", editingId?, confirmDeleteId?, draft? }
 
     const tauriInvoke = (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args);
 
@@ -1414,7 +1634,401 @@
       if (saBtn) saBtn.disabled = busy;
       const raBtn = document.getElementById("reapplyBtn");
       if (raBtn) raBtn.disabled = busy;
+      const mpBtn = document.getElementById("manageProfilesBtn");
+      if (mpBtn) mpBtn.disabled = busy;
+      document.querySelectorAll("#profilePills .profile-pill").forEach((el) => {
+        el.disabled = busy;
+      });
       if (busy && label) showToast(label, "warn");
+    }
+
+    function renderProfiles(s) {
+      const container = document.getElementById("profilePills");
+      if (!container) return;
+      container.textContent = "";
+      const profiles = Array.isArray(s.profiles) ? s.profiles : [];
+      const activeId = s.active_profile_id || "";
+
+      profiles.forEach((p) => {
+        const btn = document.createElement("button");
+        const isActive = p.id === activeId;
+        btn.className = isActive ? "profile-pill active" : "profile-pill";
+        btn.disabled = isBusy;
+        const directCnt = Array.isArray(p.custom_routes) ? p.custom_routes.length : 0;
+        const corpCnt = Array.isArray(p.corp_routes) ? p.corp_routes.length : 0;
+        btn.title = t("profileRuleSummary", { direct: directCnt, corp: corpCnt });
+        if (isActive) {
+          const dot = document.createElement("span");
+          dot.className = "pill-dot";
+          btn.appendChild(dot);
+        }
+        btn.appendChild(document.createTextNode(String(p.name || "")));
+        if (!isActive) {
+          btn.addEventListener("click", () => switchProfileById(p.id, p.name));
+        }
+        container.appendChild(btn);
+      });
+
+      const badge = document.getElementById("settingsProfileBadge");
+      if (badge) {
+        badge.textContent = s.active_profile_name
+          ? t("profileEditingBadge", { name: s.active_profile_name })
+          : "";
+      }
+
+      if (profileModalState && profileModalState.view === "list") {
+        renderProfileModal();
+      }
+    }
+
+    async function switchProfileById(profileId, profileName) {
+      if (isBusy || !profileId) return;
+      if (lastStatus && lastStatus.active_profile_id === profileId) return;
+
+      const splitOn = Boolean(lastStatus && lastStatus.enabled);
+      const gwInput = document.getElementById("gatewayInput");
+      const manualGw = (gwInput && gwInput.dataset.manual) ? gwInput.value.trim() : "";
+
+      if (splitOn) {
+        setBusy(true, t("profileSwitchingBusy", { name: profileName || "" }));
+      } else {
+        setBusy(true);
+      }
+
+      try {
+        const payload = { profile_id: profileId };
+        if (manualGw) payload.gateway = manualGw;
+        const data = await invokeRust("switch_profile", payload);
+        if (data.ok) {
+          document.getElementById("customRoutes").dataset.dirty = "";
+          document.getElementById("corpRoutes").dataset.dirty = "";
+          document.getElementById("corpIfaceInput").dataset.dirty = "";
+        }
+        if (data.status) renderStatus(data.status);
+        showToast(data.message, data.ok ? "success" : "error");
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function openProfileModal() {
+      profileModalState = { view: "list", confirmDeleteId: null };
+      renderProfileModal();
+    }
+
+    function closeProfileModal() {
+      profileModalState = null;
+      document.getElementById("profileModal").classList.remove("show");
+    }
+
+    function openProfileForm(mode, profile = null) {
+      profileModalState = {
+        view: mode,
+        editingId: profile ? profile.id : null,
+        draft: {
+          name: profile ? String(profile.name || "") : "",
+          customRoutes: profile && Array.isArray(profile.custom_routes) ? profile.custom_routes.join("\n") : "",
+          corpRoutes: profile && Array.isArray(profile.corp_routes) ? profile.corp_routes.join("\n") : "",
+          corpInterface: profile ? String(profile.corp_interface || "") : "",
+        },
+      };
+      renderProfileModal();
+    }
+
+    function parseTextareaLines(text) {
+      return String(text || "")
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+    }
+
+    async function duplicateProfile(profile) {
+      if (isBusy || !profile) return;
+      const newName = `${String(profile.name || "").slice(0, 28)}${t("profileCopySuffix")}`;
+      setBusy(true);
+      try {
+        const data = await invokeRust("create_profile", {
+          profile_name: newName,
+          copy_from_id: profile.id,
+        });
+        if (data.status) renderStatus(data.status);
+        showToast(data.message, data.ok ? "success" : "error");
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function confirmDeleteProfile(profileId) {
+      if (isBusy || !profileId) return;
+      setBusy(true);
+      try {
+        const data = await invokeRust("delete_profile", { profile_id: profileId });
+        if (profileModalState) profileModalState.confirmDeleteId = null;
+        if (data.status) renderStatus(data.status);
+        showToast(data.message, data.ok ? "success" : "error");
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function submitProfileForm(applyAfterSave = false) {
+      if (isBusy || !profileModalState) return;
+      const nameInput = document.getElementById("pmNameInput");
+      const customInput = document.getElementById("pmCustomInput");
+      const corpIfaceInput = document.getElementById("pmCorpIfaceInput");
+      const corpInput = document.getElementById("pmCorpInput");
+
+      const name = (nameInput ? nameInput.value : "").trim();
+      if (!name) {
+        showToast(t("profileNameRequired"), "warn");
+        if (nameInput) nameInput.focus();
+        return;
+      }
+
+      const customRoutes = parseTextareaLines(customInput ? customInput.value : "");
+      const corpRoutes = parseTextareaLines(corpInput ? corpInput.value : "");
+      const corpInterface = (corpIfaceInput ? corpIfaceInput.value : "").trim();
+      const isEdit = profileModalState.view === "edit" && profileModalState.editingId;
+      const editingId = profileModalState.editingId;
+
+      setBusy(true);
+      try {
+        const data = isEdit
+          ? await invokeRust("update_profile", {
+              profile_id: editingId,
+              profile_name: name,
+              custom_routes: customRoutes,
+              corp_routes: corpRoutes,
+              corp_interface: corpInterface,
+            })
+          : await invokeRust("create_profile", {
+              profile_name: name,
+              custom_routes: customRoutes,
+              corp_routes: corpRoutes,
+              corp_interface: corpInterface,
+            });
+
+        if (data.ok) {
+          if (isEdit && lastStatus && editingId === lastStatus.active_profile_id) {
+            document.getElementById("customRoutes").dataset.dirty = "";
+            document.getElementById("corpRoutes").dataset.dirty = "";
+            document.getElementById("corpIfaceInput").dataset.dirty = "";
+          }
+          if (data.status) renderStatus(data.status);
+          profileModalState = { view: "list", confirmDeleteId: null };
+          renderProfileModal();
+          if (applyAfterSave && isEdit && lastStatus && editingId === lastStatus.active_profile_id) {
+            setBusy(false);
+            closeProfileModal();
+            await enableSplit();
+            return;
+          }
+          showToast(data.message, "success");
+        } else {
+          if (data.status) renderStatus(data.status);
+          showToast(data.message, "error");
+        }
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function renderProfileModal() {
+      const modal = document.getElementById("profileModal");
+      if (!profileModalState) {
+        modal.classList.remove("show");
+        return;
+      }
+      modal.classList.add("show");
+      const titleEl = document.getElementById("profileModalTitle");
+      const bodyEl = document.getElementById("profileModalBody");
+      const footerEl = document.getElementById("profileModalFooter");
+      bodyEl.textContent = "";
+      footerEl.textContent = "";
+
+      const makeBtn = (text, cls, onClick, opts = {}) => {
+        const b = document.createElement("button");
+        b.className = cls;
+        b.textContent = text;
+        if (opts.marginRightAuto) b.style.marginRight = "auto";
+        if (opts.disabled) b.disabled = true;
+        if (onClick) b.addEventListener("click", onClick);
+        return b;
+      };
+
+      const profiles = (lastStatus && Array.isArray(lastStatus.profiles)) ? lastStatus.profiles : [];
+      const activeId = (lastStatus && lastStatus.active_profile_id) || "";
+      const splitEnabled = Boolean(lastStatus && lastStatus.enabled);
+
+      if (profileModalState.view === "list") {
+        titleEl.textContent = t("profileModalTitle");
+        const listEl = document.createElement("div");
+        listEl.className = "profile-list";
+
+        profiles.forEach((p) => {
+          const isActive = p.id === activeId;
+          const row = document.createElement("div");
+          row.className = isActive ? "profile-row is-active" : "profile-row";
+
+          const info = document.createElement("div");
+          info.className = "profile-row-info";
+
+          const rowTitle = document.createElement("div");
+          rowTitle.className = "profile-row-title";
+          rowTitle.appendChild(document.createTextNode(String(p.name || "")));
+          if (isActive) {
+            const badge = document.createElement("span");
+            badge.className = "profile-inline-badge";
+            badge.style.marginLeft = "2px";
+            badge.textContent = t("profileActiveBadge");
+            rowTitle.appendChild(badge);
+          }
+
+          const meta = document.createElement("div");
+          meta.className = "profile-row-meta";
+          const directCnt = Array.isArray(p.custom_routes) ? p.custom_routes.length : 0;
+          const corpCnt = Array.isArray(p.corp_routes) ? p.corp_routes.length : 0;
+          meta.textContent = p.corp_interface
+            ? t("profileRuleSummaryIface", { direct: directCnt, corp: corpCnt, iface: p.corp_interface })
+            : t("profileRuleSummary", { direct: directCnt, corp: corpCnt });
+
+          info.append(rowTitle, meta);
+
+          const actions = document.createElement("div");
+          actions.className = "profile-row-actions";
+
+          if (!isActive) {
+            actions.appendChild(
+              makeBtn(t("profileSwitch"), "btn-primary-sm btn-xs", async () => {
+                await switchProfileById(p.id, p.name);
+              }, { disabled: isBusy })
+            );
+          }
+
+          actions.appendChild(
+            makeBtn(t("profileEdit"), "btn-soft btn-xs", () => openProfileForm("edit", p), { disabled: isBusy })
+          );
+          actions.appendChild(
+            makeBtn(t("profileDuplicate"), "btn-soft btn-xs", () => duplicateProfile(p), { disabled: isBusy })
+          );
+
+          const canDelete = profiles.length > 1 && !(isActive && splitEnabled);
+          const isConfirming = profileModalState.confirmDeleteId === p.id;
+          if (isConfirming) {
+            actions.appendChild(
+              makeBtn(t("profileConfirmDelete"), "btn-danger-soft btn-xs", () => confirmDeleteProfile(p.id), { disabled: isBusy })
+            );
+          } else {
+            actions.appendChild(
+              makeBtn(t("profileDelete"), "btn-danger-soft btn-xs", () => {
+                profileModalState.confirmDeleteId = p.id;
+                renderProfileModal();
+              }, { disabled: isBusy || !canDelete })
+            );
+          }
+
+          row.append(info, actions);
+          listEl.appendChild(row);
+        });
+
+        bodyEl.appendChild(listEl);
+
+        const hint = document.createElement("div");
+        hint.className = "profile-hint";
+        hint.textContent = t("profileSwitchHint");
+        bodyEl.appendChild(hint);
+
+        footerEl.append(
+          makeBtn(t("profileNewBtn"), "btn-primary-sm", () => openProfileForm("create"), { marginRightAuto: true, disabled: isBusy }),
+          makeBtn(t("updateClose"), "btn-soft", closeProfileModal)
+        );
+      } else {
+        const isEdit = profileModalState.view === "edit";
+        const draft = profileModalState.draft || { name: "", customRoutes: "", corpRoutes: "", corpInterface: "" };
+        titleEl.textContent = isEdit ? t("profileEditTitle") : t("profileCreateTitle");
+
+        const form = document.createElement("div");
+        form.className = "profile-form";
+
+        const fName = document.createElement("div");
+        fName.className = "field";
+        const lName = document.createElement("label");
+        lName.htmlFor = "pmNameInput";
+        lName.textContent = t("profileNameLabel");
+        const iName = document.createElement("input");
+        iName.id = "pmNameInput";
+        iName.type = "text";
+        iName.maxLength = 32;
+        iName.placeholder = t("profileNamePlaceholder");
+        iName.value = draft.name;
+        iName.addEventListener("input", () => { draft.name = iName.value; });
+        fName.append(lName, iName);
+
+        const fCustom = document.createElement("div");
+        fCustom.className = "field";
+        const lCustom = document.createElement("label");
+        lCustom.htmlFor = "pmCustomInput";
+        lCustom.textContent = t("labelCustomRoutes");
+        const tCustom = document.createElement("textarea");
+        tCustom.id = "pmCustomInput";
+        tCustom.placeholder = t("customPlaceholder");
+        tCustom.value = draft.customRoutes;
+        tCustom.addEventListener("input", () => { draft.customRoutes = tCustom.value; });
+        fCustom.append(lCustom, tCustom);
+
+        const fIface = document.createElement("div");
+        fIface.className = "field";
+        const lIface = document.createElement("label");
+        lIface.htmlFor = "pmCorpIfaceInput";
+        lIface.textContent = t("labelCorpIface");
+        const iIface = document.createElement("input");
+        iIface.id = "pmCorpIfaceInput";
+        iIface.type = "text";
+        const detectedCorpIfaces = (lastStatus && lastStatus.vpn && Array.isArray(lastStatus.vpn.corp_interfaces))
+          ? lastStatus.vpn.corp_interfaces : [];
+        iIface.placeholder = detectedCorpIfaces.length > 0
+          ? t("corpIfaceAutoPlaceholder", { iface: detectedCorpIfaces[0] })
+          : t("corpIfacePlaceholder");
+        iIface.value = draft.corpInterface;
+        iIface.addEventListener("input", () => { draft.corpInterface = iIface.value; });
+        fIface.append(lIface, iIface);
+
+        const fCorp = document.createElement("div");
+        fCorp.className = "field";
+        const lCorp = document.createElement("label");
+        lCorp.htmlFor = "pmCorpInput";
+        lCorp.textContent = t("labelCorpRoutes");
+        const tCorp = document.createElement("textarea");
+        tCorp.id = "pmCorpInput";
+        tCorp.placeholder = t("corpPlaceholder");
+        tCorp.value = draft.corpRoutes;
+        tCorp.addEventListener("input", () => { draft.corpRoutes = tCorp.value; });
+        fCorp.append(lCorp, tCorp);
+
+        form.append(fName, fCustom, fIface, fCorp);
+        bodyEl.appendChild(form);
+
+        footerEl.appendChild(
+          makeBtn(t("profileBackBtn"), "btn-soft", () => {
+            profileModalState = { view: "list", confirmDeleteId: null };
+            renderProfileModal();
+          }, { marginRightAuto: true })
+        );
+        const isEditingActive = isEdit && profileModalState.editingId === activeId;
+        footerEl.appendChild(
+          makeBtn(
+            t("profileSaveBtn"),
+            isEditingActive ? "btn-soft" : "btn-primary-sm",
+            () => submitProfileForm(false),
+            { disabled: isBusy }
+          )
+        );
+        if (isEditingActive) {
+          footerEl.appendChild(
+            makeBtn(t("profileSaveApplyBtn"), "btn-primary-sm", () => submitProfileForm(true), { disabled: isBusy })
+          );
+        }
+      }
     }
 
     function renderStatus(s) {
@@ -1489,9 +2103,17 @@
           : t("vpnPromptSub");
       }
 
+      const profileChanged = lastActiveProfileId !== null && s.active_profile_id !== lastActiveProfileId;
+      lastActiveProfileId = s.active_profile_id || null;
+      renderProfiles(s);
+
       const corpIfaceInput = document.getElementById("corpIfaceInput");
-      if (!corpIfaceInput.dataset.dirty && corpIfaces.length > 0) {
-        corpIfaceInput.value = corpIfaces[0];
+      corpIfaceInput.placeholder = corpIfaces.length > 0
+        ? t("corpIfaceAutoPlaceholder", { iface: corpIfaces[0] })
+        : t("corpIfacePlaceholder");
+      if (profileChanged || !corpIfaceInput.dataset.dirty) {
+        corpIfaceInput.value = s.corp_interface || "";
+        corpIfaceInput.dataset.dirty = "";
       }
 
       // 概览卡 3：规则库
@@ -1544,13 +2166,15 @@
       }
 
       const customEl = document.getElementById("customRoutes");
-      if (!customEl.dataset.dirty && Array.isArray(s.custom_routes)) {
+      if ((profileChanged || !customEl.dataset.dirty) && Array.isArray(s.custom_routes)) {
         customEl.value = s.custom_routes.join("\n");
+        customEl.dataset.dirty = "";
       }
 
       const corpEl = document.getElementById("corpRoutes");
-      if (!corpEl.dataset.dirty && Array.isArray(s.corp_routes)) {
+      if ((profileChanged || !corpEl.dataset.dirty) && Array.isArray(s.corp_routes)) {
         corpEl.value = s.corp_routes.join("\n");
+        corpEl.dataset.dirty = "";
       }
 
       if (Array.isArray(s.test_targets)) {
@@ -1690,6 +2314,7 @@
         if (data.ok) {
           document.getElementById("customRoutes").dataset.dirty = "";
           document.getElementById("corpRoutes").dataset.dirty = "";
+          document.getElementById("corpIfaceInput").dataset.dirty = "";
         }
         renderStatus(data.status);
       }
@@ -1737,6 +2362,7 @@
         document.getElementById("customRoutes").dataset.dirty = "";
         const key = lastStatus?.enabled ? "savedCustomActive" : "savedCustom";
         showToast(t(key, { count: data.custom_routes.length }), "success");
+        refreshStatus();
       }
     }
 
@@ -1747,6 +2373,7 @@
         document.getElementById("corpRoutes").dataset.dirty = "";
         const key = lastStatus?.enabled ? "savedCorpActive" : "savedCorp";
         showToast(t(key, { count: data.corp_routes.length }), "success");
+        refreshStatus();
       }
     }
 
@@ -1916,6 +2543,10 @@
     document.getElementById("checkUpdateBtn").addEventListener("click", () => checkForUpdates(false));
     document.getElementById("updatePillBtn").addEventListener("click", openAvailableUpdateModal);
     document.getElementById("openReleasesBtn").addEventListener("click", openExternalReleases);
+    document.getElementById("manageProfilesBtn").addEventListener("click", openProfileModal);
+    document.getElementById("profileModal").addEventListener("click", closeProfileModal);
+    document.getElementById("profileModalCard").addEventListener("click", (e) => e.stopPropagation());
+    document.getElementById("profileModalClose").addEventListener("click", closeProfileModal);
     document.getElementById("updateModal").addEventListener("click", onUpdateModalBackdrop);
     document.getElementById("updateModalCard").addEventListener("click", (e) => e.stopPropagation());
     document.getElementById("updateModalClose").addEventListener("click", closeUpdateModal);
@@ -1934,7 +2565,10 @@
     });
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeUpdateModal();
+      if (e.key === "Escape") {
+        closeUpdateModal();
+        closeProfileModal();
+      }
     });
 
     if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
