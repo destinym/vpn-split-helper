@@ -2,7 +2,7 @@
 
 # VPN 分流助手 (VPN Split Helper)
 
-**基于 Tauri 2 + Rust 构建的轻量级 macOS 原生路由分流工具**
+**基于 Tauri 2 + Rust 构建的轻量级 macOS 科学上网本地分流工具**
 
 [![Latest Release](https://img.shields.io/github/v/release/destinym/vpn-split-helper?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%2F%20Intel)-lightgrey?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
@@ -15,16 +15,19 @@
 
 ---
 
-**VPN 分流助手** 专为解决 macOS 用户的 VPN 路由痛点而生：告别开了全局 VPN 后访问国内网站慢如蜗牛，彻底解决**公司内网/零信任 VPN** 与 **外网 VPN** 同时开启时的路由打架问题。
+**VPN 分流助手** 专为解决 macOS 用户**科学上网**时的本地分流痛点而生：告别开启科学上网后访问国内网站、视频、会议慢如蜗牛的问题，彻底解决**公司内网 / 零信任 VPN** 与 **科学上网** 同时开启时的路由冲突。
 
-底层直接通过 macOS `PF_ROUTE` 内核原始 socket 批量写入路由表，**毫秒级完成 7,400+ 条规则的开启与还原**，打包后仅 ~7.5 MB，极致轻量无负担。
+底层直接通过 macOS `PF_ROUTE` 内核原始 socket 批量写入路由表，**毫秒级完成 7,400+ 条本地分流规则的开启与还原**，打包后仅 ~7.5 MB，极致轻量无负担。
 
 ## ✨ 核心特性
 
-- **三路智能分流**
-  - **国内直连（物理网卡 `en0`）**：内置 7,400+ 条中国大陆 IP 段（`chnroute`）及自定义直连域名，访问国内网站、视频、会议满速不绕路。
-  - **全局代理（外网 VPN `utun*`）**：海外及默认流量顺畅走外网 VPN 隧道。
-  - **企业内网（公司 VPN `utun*`）**：支持自定义内网域名与 CIDR 网段，精准路由至公司零信任 / 内网 VPN 接口，内外网互不干扰。
+- **多场景配置一键切换**
+  - 内置「**公司**」「**家**」等场景配置，支持新建、编辑、复制与删除，每个场景独立保存自定义直连规则、公司内网 VPN 规则与网卡覆盖。
+  - 日常在公司内网与居家零信任环境之间通勤，点击顶部场景标签即可**一键切换本地分流规则**并自动清理旧路由。
+- **三路智能本地分流**
+  - **国内直连（物理网卡 `en0` / `en1`）**：内置 7,400+ 条中国大陆 IP 段（`chnroute`）及自定义直连域名，访问国内网站、飞书/视频会议满速本地直连不绕路。
+  - **科学上网通道（`utun*`）**：海外及默认流量顺畅走科学上网隧道。
+  - **企业内网（公司零信任 VPN `utun*`）**：支持自定义内网域名与 CIDR 网段，精准路由至公司零信任 / 内网 VPN 接口，内外网互不干扰。
 - **泛域名 Split DNS（`/etc/resolver`）**
   - 基于 macOS 原生 `/etc/resolver` 机制支持通配符域名分流解析（如 `*.corp.internal`），公司内网域名自动走企业 DNS，日常上网解析依旧极速。
 - **毫秒级开启与还原**

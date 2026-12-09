@@ -2,7 +2,7 @@
 
 # VPN Split Helper
 
-**Lightweight macOS native split-tunneling utility built with Tauri 2 + Rust**
+**Lightweight macOS native local split-tunneling utility built with Tauri 2 + Rust**
 
 [![Latest Release](https://img.shields.io/github/v/release/destinym/vpn-split-helper?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%2F%20Intel)-lightgrey?style=flat-square)](https://github.com/destinym/vpn-split-helper/releases/latest)
@@ -21,10 +21,13 @@ Powered directly by macOS `PF_ROUTE` kernel raw sockets, it applies and restores
 
 ## ✨ Key Features
 
-- **Three-Way Intelligent Traffic Splitting**
-  - **Direct (Local Physical Gateway `en0`)**: 7,400+ China domestic IP CIDRs (`chnroute`) + custom direct domains.
-  - **Global VPN (`utun*`)**: International & default traffic routed smoothly through your outer VPN tunnel.
-  - **Corporate / Internal VPN (`utun*`)**: Custom internal domains and CIDRs routed cleanly to your company Zero-Trust / enterprise VPN interface without conflicts.
+- **Multi-Profile One-Click Switching**
+  - Built-in **Office** and **Home** profiles (plus full create, edit, duplicate, and delete support), each with independent custom direct rules, corporate VPN rules, and interface overrides.
+  - Switch between office intranet and home Zero-Trust setups in a single click — active routes and Split DNS are updated automatically while pruning stale entries.
+- **Three-Way Intelligent Local Split Tunneling**
+  - **Direct (Local Physical Gateway `en0` / `en1`)**: 7,400+ domestic IP CIDRs (`chnroute`) + custom direct domains for full-speed local access.
+  - **Global VPN (`utun*`)**: International & default traffic routed smoothly through your primary VPN tunnel.
+  - **Corporate / Zero-Trust VPN (`utun*`)**: Custom internal domains and CIDRs routed cleanly to your company Zero-Trust / enterprise VPN interface without conflicts.
 - **Wildcard Split DNS (`/etc/resolver`)**
   - Native macOS `/etc/resolver` integration for wildcard domain matching (e.g., `*.corp.internal`), ensuring internal services resolve through corporate DNS while keeping normal queries fast.
 - **Millisecond Route Apply & Restore**
