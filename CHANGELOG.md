@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.13 (2026-12-09)
+
+### ✨ Features
+- **profiles**: add profile management and one-click scene switching (`17c6edd`)
+
 ## v0.0.12 (2026-12-08)
 
 ### ✨ Features
