@@ -502,6 +502,49 @@
       margin-bottom: 5px;
     }
 
+    .field-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+      flex-wrap: wrap;
+    }
+    .field-label-row label {
+      margin-bottom: 0;
+    }
+    .corp-iface-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+      background: var(--card-sub);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .corp-iface-badge .badge-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+    .corp-iface-badge.is-auto {
+      background: var(--corp-bg);
+      color: var(--corp);
+      border-color: transparent;
+    }
+    .corp-iface-badge.is-manual {
+      background: var(--success-bg);
+      color: var(--success);
+      border-color: transparent;
+    }
+
     .tips {
       margin: 10px 0 0;
       padding-left: 16px;
@@ -949,7 +992,10 @@
         <div class="field" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
           <div class="grid-2" style="margin-bottom:8px;">
             <div class="field">
-              <label for="corpIfaceInput" data-i18n="labelCorpIface">公司内网 VPN 网卡（自动识别，可手动覆盖）</label>
+              <div class="field-label-row">
+                <label for="corpIfaceInput" data-i18n="labelCorpIface">公司内网 VPN 网卡（自动识别，可手动覆盖）</label>
+                <span id="corpIfaceBadge" class="corp-iface-badge"></span>
+              </div>
               <input id="corpIfaceInput" type="text" data-i18n-placeholder="corpIfacePlaceholder" placeholder="例如 utun9" />
             </div>
             <div class="field" style="justify-content:flex-end;">
@@ -1154,6 +1200,9 @@
         profileCopySuffix: " 副本",
         profileEditingBadge: "当前配置：{name}",
         corpIfaceAutoPlaceholder: "自动识别：{iface}（留空则自动）",
+        corpIfaceBadgeAuto: "自动识别：{iface}",
+        corpIfaceBadgeManual: "手动指定：{iface}",
+        corpIfaceBadgeNone: "未检测到内网网卡",
         profileSwitchHint: "分流开启时，点击上方场景标签即可一键切换并立即更新系统路由",
       },
       en: {
@@ -1299,6 +1348,9 @@
         profileCopySuffix: " Copy",
         profileEditingBadge: "Active: {name}",
         corpIfaceAutoPlaceholder: "Auto: {iface} (leave blank for auto)",
+        corpIfaceBadgeAuto: "Auto: {iface}",
+        corpIfaceBadgeManual: "Manual: {iface}",
+        corpIfaceBadgeNone: "Not detected",
         profileSwitchHint: "When split routing is active, clicking a profile switches and applies routes in one click",
       },
     };
@@ -1978,9 +2030,14 @@
 
         const fIface = document.createElement("div");
         fIface.className = "field";
+        const ifaceLabelRow = document.createElement("div");
+        ifaceLabelRow.className = "field-label-row";
         const lIface = document.createElement("label");
         lIface.htmlFor = "pmCorpIfaceInput";
         lIface.textContent = t("labelCorpIface");
+        const bIface = document.createElement("span");
+        bIface.className = "corp-iface-badge";
+        ifaceLabelRow.append(lIface, bIface);
         const iIface = document.createElement("input");
         iIface.id = "pmCorpIfaceInput";
         iIface.type = "text";
@@ -1990,8 +2047,12 @@
           ? t("corpIfaceAutoPlaceholder", { iface: detectedCorpIfaces[0] })
           : t("corpIfacePlaceholder");
         iIface.value = draft.corpInterface;
-        iIface.addEventListener("input", () => { draft.corpInterface = iIface.value; });
-        fIface.append(lIface, iIface);
+        updateCorpIfaceBadge(bIface, iIface.value, detectedCorpIfaces);
+        iIface.addEventListener("input", () => {
+          draft.corpInterface = iIface.value;
+          updateCorpIfaceBadge(bIface, iIface.value, detectedCorpIfaces);
+        });
+        fIface.append(ifaceLabelRow, iIface);
 
         const fCorp = document.createElement("div");
         fCorp.className = "field";
@@ -2115,6 +2176,7 @@
         corpIfaceInput.value = s.corp_interface || "";
         corpIfaceInput.dataset.dirty = "";
       }
+      updateCorpIfaceBadge(document.getElementById("corpIfaceBadge"), corpIfaceInput.value, corpIfaces);
 
       // 概览卡 3：规则库
       document.getElementById("statRules").textContent = s.chnroute_count > 0
@@ -2560,8 +2622,32 @@
     document.getElementById("corpRoutes").addEventListener("input", (e) => {
       e.target.dataset.dirty = "1";
     });
+    function updateCorpIfaceBadge(badgeEl, manualVal, detectedIfaces) {
+      if (!badgeEl) return;
+      const manual = (manualVal || "").trim();
+      const detected = Array.isArray(detectedIfaces) ? detectedIfaces : [];
+      badgeEl.innerHTML = "";
+      badgeEl.className = "corp-iface-badge";
+      if (manual) {
+        badgeEl.classList.add("is-manual");
+        const dot = document.createElement("span");
+        dot.className = "badge-dot";
+        badgeEl.append(dot, document.createTextNode(t("corpIfaceBadgeManual", { iface: manual })));
+      } else if (detected.length > 0) {
+        badgeEl.classList.add("is-auto");
+        const dot = document.createElement("span");
+        dot.className = "badge-dot";
+        badgeEl.append(dot, document.createTextNode(t("corpIfaceBadgeAuto", { iface: detected.join(", ") })));
+      } else {
+        badgeEl.textContent = t("corpIfaceBadgeNone");
+      }
+    }
+
     document.getElementById("corpIfaceInput").addEventListener("input", (e) => {
       e.target.dataset.dirty = "1";
+      const corpIfaces = (lastStatus && lastStatus.vpn && Array.isArray(lastStatus.vpn.corp_interfaces))
+        ? lastStatus.vpn.corp_interfaces : [];
+      updateCorpIfaceBadge(document.getElementById("corpIfaceBadge"), e.target.value, corpIfaces);
     });
 
     document.addEventListener("keydown", (e) => {
