@@ -28,7 +28,12 @@ SECTIONS = [
 
 
 def run_git(*args: str) -> str:
-    out = subprocess.check_output(["git", *args], text=True, stderr=subprocess.DEVNULL)
+    out = subprocess.check_output(
+        ["git", *args],
+        encoding="utf-8",
+        errors="replace",
+        stderr=subprocess.DEVNULL,
+    )
     return out.strip()
 
 
@@ -100,11 +105,17 @@ def build_release_notes(current_tag: str) -> str:
 
     rev_range = f"{prev_tag}..{current_tag}" if prev_tag else current_tag
     commits = get_commits(rev_range)
-    notes = format_commits(commits)
+    # Hide docs-only commits (e.g. README updates) when the release has code changes
+    non_docs = [
+        c for c in commits
+        if not re.match(r"^docs(\([^)]+\))?!?:", c[1], re.I)
+    ]
+    notes = format_commits(non_docs if non_docs else commits)
     downloads = (
         "### 📦 Downloads\n"
-        "- **macOS (Apple Silicon / M1-M4)**: `*_aarch64.dmg`\n"
-        "- **macOS (Intel)**: `*_x64.dmg`"
+        "- **macOS (Apple Silicon / M1–M4)**: `VPNSplitHelper_*_aarch64.dmg`\n"
+        "- **macOS (Intel)**: `VPNSplitHelper_*_x64.dmg`\n"
+        "- **Windows 10 / 11 (x64)**: `VPNSplitHelper_*_x64-setup.exe`"
     )
     return f"{notes}\n\n{downloads}\n"
 
@@ -136,6 +147,11 @@ def build_full_changelog() -> str:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="\n")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace", newline="\n")
+
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--release", help="Generate release notes for a specific tag (e.g. v0.0.6)")
