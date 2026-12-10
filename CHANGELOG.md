@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.0.15 (2026-12-11)
+
+### ✨ Features
+- **ui**: add status badge for auto-detected corp VPN interface (`6b7405c`)
+
+### 🐛 Bug Fixes
+- **security**: harden Windows daemon, CLI/DNS/IO security, and CI pinning (`46c2276`)
+
 ## v0.0.14 (2026-12-10)
 
 ### ✨ Features
