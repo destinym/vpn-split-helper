@@ -85,12 +85,6 @@ cargo tauri build --bundles nsis
 
 See [CHANGELOG.md](./CHANGELOG.md) for the full release history.
 
-## 💬 WeChat Support Group
-
-Have questions, feedback, or feature ideas? Scan the QR code below to join the **VPN Split Helper WeChat Group** (if the 7-day QR code has expired, feel free to open a [GitHub Issue](https://github.com/destinym/vpn-split-helper/issues) for a fresh link):
-
-<img src="./assets/wechat-group.jpg" alt="WeChat Support Group" width="220" />
-
 ## ☕ Buy Me a Coffee
 
 If **VPN Split Helper** saves you time and makes your daily workflow smoother, feel free to buy me a coffee! Your support helps cover the Apple Developer Program fee (for code signing & notarization) and motivates continued maintenance.

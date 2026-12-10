@@ -88,12 +88,6 @@ cargo tauri build --bundles nsis
 
 查看 [CHANGELOG.md](./CHANGELOG.md) 获取完整版本变更记录。
 
-## 💬 微信交流支持群
-
-使用过程中遇到问题、或者有功能建议，欢迎扫码加入 **VPN 分流助手交流群**（若 7 天群二维码过期，可在 [GitHub Issues](https://github.com/destinym/vpn-split-helper/issues) 留言获取最新入群码）：
-
-<img src="./assets/wechat-group.jpg" alt="VPN 分流助手交流群" width="220" />
-
 ## ☕ 请我喝杯咖啡 (Buy Me a Coffee)
 
 如果 **VPN 分流助手** 帮到了你、省去了反复切换 VPN 的烦恼，欢迎请作者喝杯咖啡！你的支持将用于覆盖 Apple 开发者账号公证费用，并鼓励项目持续维护与迭代。
