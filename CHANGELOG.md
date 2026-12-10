@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.0.14 (2026-12-10)
+
+### ✨ Features
+- **windows**: add Windows support, CI build, and updated README (`1ee5d6c`)
+
+### 🐛 Bug Fixes
+- **ci**: fix Windows UTF-8 changelog generation and update release notes (`c3a95eb`)
+
+### 🔧 Other Changes
+- remove WeChat support group section from README (`f890ecf`)
+- **readme**: update descriptions for local split tunneling and profile switching (`3bf7d8d`)
+
 ## v0.0.13 (2026-12-09)
 
 ### ✨ Features
