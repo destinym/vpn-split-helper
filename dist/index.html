@@ -201,6 +201,8 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     button:active:not(:disabled) { transform: scale(0.97); }
@@ -248,7 +250,7 @@
     /* 三路概览小卡片 */
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
     }
 
@@ -261,6 +263,40 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .card .status-pill {
+      background: var(--card-sub);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .card .status-pill.on {
+      background: var(--success-bg);
+      color: var(--success);
+      border-color: transparent;
+    }
+
+    .daemon-bar {
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+    .daemon-info {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .daemon-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .stat-label {
@@ -367,7 +403,17 @@
 
     .test-bar {
       display: flex;
+      align-items: center;
       gap: 8px;
+    }
+    .test-bar input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      width: auto;
+    }
+    .test-bar button {
+      flex-shrink: 0;
+      white-space: nowrap;
     }
 
     .chips {
@@ -707,14 +753,26 @@
       100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
     }
 
-    /* 场景配置一键切换栏 */
+    /* 场景配置查看与切换栏 */
     .profile-bar {
       padding: 11px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+    .profile-bar-top {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
       flex-wrap: wrap;
+    }
+    .profile-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
     }
     .profile-bar-left {
       display: flex;
@@ -755,10 +813,110 @@
       color: var(--primary);
     }
     .profile-pill.active {
-      background: var(--primary);
+      background: linear-gradient(135deg, #10b981, #059669);
       color: #fff;
+      border-color: #059669;
+      box-shadow: 0 2px 10px rgba(16, 185, 129, 0.32);
+    }
+    .profile-pill.active.viewing {
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.28), 0 2px 10px rgba(16, 185, 129, 0.32);
+    }
+    .profile-pill.viewing:not(.active) {
       border-color: var(--primary);
-      box-shadow: 0 2px 10px rgba(10, 132, 255, 0.28);
+      color: var(--primary);
+      background: rgba(10, 132, 255, 0.09);
+      box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.14);
+    }
+    .profile-active-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--success-bg);
+      color: var(--success);
+      white-space: nowrap;
+    }
+    .profile-preview {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--card-sub);
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .profile-preview.show {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .profile-preview-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .profile-preview-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 650;
+      font-size: 12.5px;
+      color: var(--text);
+    }
+    .profile-preview-tag {
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .profile-preview-tag.active {
+      background: var(--success-bg);
+      color: var(--success);
+    }
+    .profile-preview-tag.preview {
+      background: var(--corp-bg);
+      color: var(--corp);
+    }
+    .profile-preview-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .profile-preview-sec {
+      min-width: 0;
+    }
+    .profile-preview-sec-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .profile-preview-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .profile-preview-chip {
+      display: inline-block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      background: var(--card-solid);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .profile-preview-empty {
+      color: var(--muted);
+      font-size: 11.5px;
     }
     .profile-pill .pill-dot {
       width: 6px;
@@ -882,13 +1040,20 @@
     <div id="mismatchAlert" class="alert warn"></div>
     <div id="toast" class="alert"></div>
 
-    <!-- 场景配置一键切换 -->
+    <!-- 场景配置查看与切换 -->
     <section class="card profile-bar">
-      <div class="profile-bar-left">
-        <span class="profile-bar-label" data-i18n="profileBarLabel">场景配置</span>
-        <div id="profilePills" class="profile-pills"></div>
+      <div class="profile-bar-top">
+        <div class="profile-bar-left">
+          <span class="profile-bar-label" data-i18n="profileBarLabel">场景配置</span>
+          <div id="profilePills" class="profile-pills"></div>
+          <span id="activeProfileHint" class="profile-active-hint" style="display:none;"></span>
+        </div>
+        <div class="profile-bar-actions">
+          <button id="switchProfileBtn" class="btn-primary-sm" style="display:none;"></button>
+          <button id="manageProfilesBtn" class="btn-soft" data-i18n="manageProfiles">管理配置</button>
+        </div>
       </div>
-      <button id="manageProfilesBtn" class="btn-soft" style="white-space:nowrap;" data-i18n="manageProfiles">管理配置</button>
+      <div id="profilePreview" class="profile-preview"></div>
     </section>
 
     <!-- 三路出口概览 -->
@@ -922,10 +1087,12 @@
     </section>
 
     <!-- 切网自动切换后台守护 -->
-    <section class="card" style="padding:12px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-        <span style="font-size:13px; font-weight:600;" data-i18n="daemonTitle">切网自动切换（后台守护）</span>
-        <span id="daemonBadge" class="status-pill" style="font-size:11px; padding:2px 8px;" data-i18n="statusOff">未开启</span>
+    <section class="card daemon-bar">
+      <div class="daemon-info">
+        <div class="daemon-head">
+          <span style="font-size:13px; font-weight:600;" data-i18n="daemonTitle">切网自动切换（后台守护）</span>
+          <span id="daemonBadge" class="status-pill" style="font-size:11px; padding:2px 8px;" data-i18n="statusOff">未开启</span>
+        </div>
         <span id="daemonDesc" style="font-size:12px; color:var(--muted);" data-i18n="daemonDescOff">开启后切换 Wi-Fi / 热点或唤醒时自动免密更新路由</span>
       </div>
       <button id="daemonToggleBtn" class="btn-soft" style="white-space:nowrap;" data-i18n="daemonBtnEnable">开启自动切换</button>
@@ -1016,7 +1183,7 @@
         <ul class="tips">
           <li data-i18n="tip1">开启/关闭时会弹出 macOS 原生管理员密码框授权（几百毫秒内完成写入）。</li>
           <li data-i18n-html="tip2">使用 VPN 客户端时请关闭其 <b>Kill Switch（断网保护）</b>，避免防火墙拦截直连流量。</li>
-          <li data-i18n-html="tip3">直接关闭本窗口即可退出应用，<b>不会影响已经生效的分流路由</b>；重启 Mac 后路由表自动还原。</li>
+          <li data-i18n-html="tip3">点击窗口关闭按钮会最小化到系统托盘，可在托盘图标菜单中选择退出；退出应用<b>不会影响已经生效的分流路由</b>，重启系统后路由表自动还原。</li>
         </ul>
       </details>
     </section>
@@ -1139,7 +1306,7 @@
         reapplyRoutes: "重新写入路由",
         tip1: "开启/关闭时会弹出 macOS 原生管理员密码框授权（几百毫秒内完成写入）。",
         tip2: "使用 VPN 客户端时请关闭其 <b>Kill Switch（断网保护）</b>，避免防火墙拦截直连流量。",
-        tip3: "直接关闭本窗口即可退出应用，<b>不会影响已经生效的分流路由</b>；重启 Mac 后路由表自动还原。",
+        tip3: "点击窗口关闭按钮会最小化到系统托盘，可在托盘图标菜单中选择退出；退出应用<b>不会影响已经生效的分流路由</b>，重启系统后路由表自动还原。",
         updateAvailable: "发现新版本 <b>v{ver}</b>（当前 v{cur}）",
         updatePillLabel: "发现新版本 v{ver}",
         updateNow: "立即升级并重启",
@@ -1203,7 +1370,14 @@
         corpIfaceBadgeAuto: "自动识别：{iface}",
         corpIfaceBadgeManual: "手动指定：{iface}",
         corpIfaceBadgeNone: "未检测到内网网卡",
-        profileSwitchHint: "分流开启时，点击上方场景标签即可一键切换并立即更新系统路由",
+        profileSwitchHint: "点击场景标签可查看该配置规则，点击「切换到…」按钮后才会应用并更新系统路由",
+        profileSwitchBtnTo: "切换到「{name}」",
+        profilePreviewBadge: "查看中",
+        profilePreviewClose: "收起",
+        profilePreviewDirect: "直连规则 ({count})",
+        profilePreviewCorp: "内网规则 ({count})",
+        profilePreviewCorpWithIface: "内网规则 ({count}) · 网卡 {iface}",
+        profilePreviewNone: "暂无自定义规则",
       },
       en: {
         appTitle: "VPN Split Helper",
@@ -1287,7 +1461,7 @@
         reapplyRoutes: "Reapply Routes",
         tip1: "Enabling/disabling prompts for macOS admin authorization and completes within milliseconds.",
         tip2: "Disable your VPN client's <b>Kill Switch</b> so direct local traffic is not blocked.",
-        tip3: "Closing this window quits the GUI <b>without removing active routes</b>; rebooting macOS restores defaults.",
+        tip3: "Closing this window hides it to the system tray (quit from the tray menu); quitting <b>does not remove active routes</b>. Rebooting restores defaults.",
         updateAvailable: "New version <b>v{ver}</b> available (current v{cur})",
         updatePillLabel: "Update v{ver} available",
         updateNow: "Update & Restart",
@@ -1351,7 +1525,14 @@
         corpIfaceBadgeAuto: "Auto: {iface}",
         corpIfaceBadgeManual: "Manual: {iface}",
         corpIfaceBadgeNone: "Not detected",
-        profileSwitchHint: "When split routing is active, clicking a profile switches and applies routes in one click",
+        profileSwitchHint: "Click a profile pill to preview its rules, then click Switch to apply it",
+        profileSwitchBtnTo: "Switch to \"{name}\"",
+        profilePreviewBadge: "Preview",
+        profilePreviewClose: "Hide",
+        profilePreviewDirect: "Direct Rules ({count})",
+        profilePreviewCorp: "Corp Rules ({count})",
+        profilePreviewCorpWithIface: "Corp Rules ({count}) · {iface}",
+        profilePreviewNone: "No custom rules",
       },
     };
 
@@ -1409,6 +1590,7 @@
 
     let lastStatus = null;
     let lastActiveProfileId = null;
+    let viewingProfileId = null;
     let testTargets = [];
     let profileModalState = null; // { view: "list"|"create"|"edit", editingId?, confirmDeleteId?, draft? }
 
@@ -1429,7 +1611,6 @@
       } catch (_) {}
     }
 
-    const RELEASES_URL = "https://github.com/destinym/vpn-split-helper/releases/latest";
     let updateModalState = null; // { status: "checking"|"available"|"up-to-date"|"downloading"|"error", info?, error?, downloaded?, total? }
 
     function formatBytes(bytes) {
@@ -1440,7 +1621,7 @@
     }
 
     function openExternalReleases() {
-      tauriInvoke("open_external_url", { url: RELEASES_URL }).catch(() => {});
+      tauriInvoke("open_releases_page").catch(() => {});
     }
 
     function closeUpdateModal() {
@@ -1688,6 +1869,8 @@
       if (raBtn) raBtn.disabled = busy;
       const mpBtn = document.getElementById("manageProfilesBtn");
       if (mpBtn) mpBtn.disabled = busy;
+      const spBtn = document.getElementById("switchProfileBtn");
+      if (spBtn) spBtn.disabled = busy;
       document.querySelectorAll("#profilePills .profile-pill").forEach((el) => {
         el.disabled = busy;
       });
@@ -1701,10 +1884,15 @@
       const profiles = Array.isArray(s.profiles) ? s.profiles : [];
       const activeId = s.active_profile_id || "";
 
+      if (viewingProfileId && !profiles.some((p) => p.id === viewingProfileId)) {
+        viewingProfileId = null;
+      }
+
       profiles.forEach((p) => {
         const btn = document.createElement("button");
         const isActive = p.id === activeId;
-        btn.className = isActive ? "profile-pill active" : "profile-pill";
+        const isViewing = p.id === viewingProfileId;
+        btn.className = "profile-pill" + (isActive ? " active" : "") + (isViewing ? " viewing" : "");
         btn.disabled = isBusy;
         const directCnt = Array.isArray(p.custom_routes) ? p.custom_routes.length : 0;
         const corpCnt = Array.isArray(p.corp_routes) ? p.corp_routes.length : 0;
@@ -1715,11 +1903,116 @@
           btn.appendChild(dot);
         }
         btn.appendChild(document.createTextNode(String(p.name || "")));
-        if (!isActive) {
-          btn.addEventListener("click", () => switchProfileById(p.id, p.name));
-        }
+        btn.addEventListener("click", () => {
+          viewingProfileId = (viewingProfileId === p.id) ? null : p.id;
+          if (lastStatus) renderProfiles(lastStatus);
+        });
         container.appendChild(btn);
       });
+
+      const switchBtn = document.getElementById("switchProfileBtn");
+      const viewingProfile = viewingProfileId ? profiles.find((p) => p.id === viewingProfileId) : null;
+      if (switchBtn) {
+        if (viewingProfile && viewingProfile.id !== activeId) {
+          switchBtn.style.display = "inline-flex";
+          switchBtn.disabled = isBusy;
+          switchBtn.textContent = t("profileSwitchBtnTo", { name: viewingProfile.name || "" });
+          switchBtn.onclick = () => switchProfileById(viewingProfile.id, viewingProfile.name);
+        } else {
+          switchBtn.style.display = "none";
+          switchBtn.onclick = null;
+        }
+      }
+
+      const previewEl = document.getElementById("profilePreview");
+      if (previewEl) {
+        previewEl.textContent = "";
+        if (viewingProfile) {
+          previewEl.classList.add("show");
+          const isViewingActive = viewingProfile.id === activeId;
+          const head = document.createElement("div");
+          head.className = "profile-preview-head";
+
+          const titleWrap = document.createElement("div");
+          titleWrap.className = "profile-preview-title";
+          titleWrap.appendChild(document.createTextNode(String(viewingProfile.name || "")));
+          const tag = document.createElement("span");
+          tag.className = "profile-preview-tag " + (isViewingActive ? "active" : "preview");
+          tag.textContent = isViewingActive ? t("profileActiveBadge") : t("profilePreviewBadge");
+          titleWrap.appendChild(tag);
+
+          const actions = document.createElement("div");
+          actions.style.cssText = "display:flex; align-items:center; gap:6px;";
+          const editBtn = document.createElement("button");
+          editBtn.className = "btn-soft btn-xs";
+          editBtn.textContent = t("profileEdit");
+          editBtn.addEventListener("click", () => openProfileForm("edit", viewingProfile));
+          const closeBtn = document.createElement("button");
+          closeBtn.className = "btn-soft btn-xs";
+          closeBtn.textContent = t("profilePreviewClose");
+          closeBtn.addEventListener("click", () => {
+            viewingProfileId = null;
+            if (lastStatus) renderProfiles(lastStatus);
+          });
+          actions.append(editBtn, closeBtn);
+          head.append(titleWrap, actions);
+
+          const grid = document.createElement("div");
+          grid.className = "profile-preview-grid";
+
+          const buildSec = (labelText, items) => {
+            const sec = document.createElement("div");
+            sec.className = "profile-preview-sec";
+            const lbl = document.createElement("div");
+            lbl.className = "profile-preview-sec-label";
+            lbl.textContent = labelText;
+            sec.appendChild(lbl);
+            if (items.length > 0) {
+              const list = document.createElement("div");
+              list.className = "profile-preview-items";
+              items.forEach((entry) => {
+                const chip = document.createElement("span");
+                chip.className = "profile-preview-chip";
+                chip.textContent = entry;
+                chip.title = entry;
+                list.appendChild(chip);
+              });
+              sec.appendChild(list);
+            } else {
+              const empty = document.createElement("div");
+              empty.className = "profile-preview-empty";
+              empty.textContent = t("profilePreviewNone");
+              sec.appendChild(empty);
+            }
+            return sec;
+          };
+
+          const directItems = Array.isArray(viewingProfile.custom_routes) ? viewingProfile.custom_routes : [];
+          const corpItems = Array.isArray(viewingProfile.corp_routes) ? viewingProfile.corp_routes : [];
+          const corpLabel = viewingProfile.corp_interface
+            ? t("profilePreviewCorpWithIface", { count: corpItems.length, iface: viewingProfile.corp_interface })
+            : t("profilePreviewCorp", { count: corpItems.length });
+          grid.append(
+            buildSec(t("profilePreviewDirect", { count: directItems.length }), directItems),
+            buildSec(corpLabel, corpItems)
+          );
+
+          previewEl.append(head, grid);
+        } else {
+          previewEl.classList.remove("show");
+        }
+      }
+
+      const activeHint = document.getElementById("activeProfileHint");
+      if (activeHint) {
+        if (s.active_profile_name) {
+          activeHint.style.display = "inline-flex";
+          activeHint.textContent = t("profileEditingBadge", { name: s.active_profile_name });
+        } else {
+          activeHint.style.display = "none";
+          activeHint.textContent = "";
+        }
+      }
 
       const badge = document.getElementById("settingsProfileBadge");
       if (badge) {
@@ -1752,6 +2045,7 @@
         if (manualGw) payload.gateway = manualGw;
         const data = await invokeRust("switch_profile", payload);
         if (data.ok) {
+          viewingProfileId = null;
           document.getElementById("customRoutes").dataset.dirty = "";
           document.getElementById("corpRoutes").dataset.dirty = "";
           document.getElementById("corpIfaceInput").dataset.dirty = "";
@@ -2134,8 +2428,11 @@
         }
         const matched = s.interfaces.find((i) => i.gateway === gwInput.value);
         if (matched) select.value = matched.gateway;
+        const ifaceText = `${s.interfaces[0].name} (${s.interfaces[0].device}) · ${s.interfaces[0].ip || ""}`;
         document.getElementById("statGw").textContent = s.detected_gateway;
-        document.getElementById("statIface").textContent = `${s.interfaces[0].name} (${s.interfaces[0].device}) · ${s.interfaces[0].ip || ""}`;
+        const statIfaceEl = document.getElementById("statIface");
+        statIfaceEl.textContent = ifaceText;
+        statIfaceEl.title = ifaceText;
       } else {
         const opt = document.createElement("option");
         opt.value = "";
@@ -2148,20 +2445,29 @@
       // 概览卡 2：VPN 状态
       const vpnDot = document.getElementById("statVpnDot");
       const corpIfaces = (s.vpn && Array.isArray(s.vpn.corp_interfaces)) ? s.vpn.corp_interfaces : [];
+      const statVpnEl = document.getElementById("statVpn");
+      const statVpnSubEl = document.getElementById("statVpnSub");
       if (s.vpn && s.vpn.active) {
         vpnDot.style.color = "var(--purple)";
         vpnDot.textContent = t("vpnConnected");
-        document.getElementById("statVpn").textContent = s.vpn.interfaces.join(", ");
-        document.getElementById("statVpnSub").textContent = corpIfaces.length
+        const vpnText = s.vpn.interfaces.join(", ");
+        const vpnSubText = corpIfaces.length
           ? t("vpnActiveCorpSub", { corp: corpIfaces.join(", ") })
           : t("vpnActiveSub");
+        statVpnEl.textContent = vpnText;
+        statVpnEl.title = vpnText;
+        statVpnSubEl.textContent = vpnSubText;
+        statVpnSubEl.title = vpnSubText;
       } else {
         vpnDot.style.color = "var(--muted)";
         vpnDot.textContent = t("vpnDisconnected");
-        document.getElementById("statVpn").textContent = t("notDetected");
-        document.getElementById("statVpnSub").textContent = corpIfaces.length
+        const vpnSubText = corpIfaces.length
           ? t("vpnOnlyCorpSub", { corp: corpIfaces.join(", ") })
           : t("vpnPromptSub");
+        statVpnEl.textContent = t("notDetected");
+        statVpnEl.title = "";
+        statVpnSubEl.textContent = vpnSubText;
+        statVpnSubEl.title = vpnSubText;
       }
 
       const profileChanged = lastActiveProfileId !== null && s.active_profile_id !== lastActiveProfileId;
@@ -2374,6 +2680,7 @@
       });
       if (data.status) {
         if (data.ok) {
+          viewingProfileId = null;
           document.getElementById("customRoutes").dataset.dirty = "";
           document.getElementById("corpRoutes").dataset.dirty = "";
           document.getElementById("corpIfaceInput").dataset.dirty = "";

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -56,30 +56,50 @@ impl AppPaths {
     }
 
     pub fn from_data_dir(data_dir: PathBuf) -> Self {
+        Self::from_data_dir_with_mode(data_dir, false)
+    }
+
+    pub fn from_data_dir_for_daemon(data_dir: PathBuf) -> Self {
+        Self::from_data_dir_with_mode(data_dir, true)
+    }
+
+    fn from_data_dir_with_mode(data_dir: PathBuf, is_daemon: bool) -> Self {
         let _ = fs::create_dir_all(&data_dir);
         let chnroute_file = data_dir.join("chnroute.txt");
 
-        let needs_seed = !chnroute_file.exists()
-            || fs::metadata(&chnroute_file)
-                .map(|m| m.len() == 0)
-                .unwrap_or(true);
+        let needs_seed = match fs::symlink_metadata(&chnroute_file) {
+            Ok(meta) => !meta.is_file() || meta.len() == 0,
+            Err(_) => true,
+        };
         if needs_seed {
-            let candidates = [
-                env::current_exe()
-                    .ok()
-                    .and_then(|p| p.parent().map(|d| d.join("data/chnroute.txt"))),
-                Some(PathBuf::from("data/chnroute.txt")),
-                Some(PathBuf::from("../chnroute-gui/data/chnroute.txt")),
-            ];
-            let mut copied = false;
-            for cand in candidates.into_iter().flatten() {
-                if cand.exists() && fs::copy(&cand, &chnroute_file).is_ok() {
-                    copied = true;
-                    break;
+            let mut seeded = false;
+            if !is_daemon {
+                let candidates = [
+                    env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|d| d.join("data/chnroute.txt"))),
+                    Some(PathBuf::from("data/chnroute.txt")),
+                    Some(PathBuf::from("../chnroute-gui/data/chnroute.txt")),
+                ];
+                for cand in candidates.into_iter().flatten() {
+                    if let Ok(content) = read_to_string_nofollow(&cand) {
+                        let valid = parse_public_chnroute_cidrs(content.lines());
+                        if valid.len() >= 1000
+                            && fsutil::write_atomic(
+                                &chnroute_file,
+                                (valid.join("\n") + "\n").as_bytes(),
+                                0o644,
+                            )
+                            .is_ok()
+                        {
+                            seeded = true;
+                            break;
+                        }
+                    }
                 }
             }
-            if !copied {
-                let _ = fs::write(&chnroute_file, BUNDLED_CHNROUTE);
+            if !seeded {
+                let _ = fsutil::write_atomic(&chnroute_file, BUNDLED_CHNROUTE.as_bytes(), 0o644);
             }
         }
 
@@ -309,9 +329,23 @@ fn load_custom_entries(path: &Path) -> Vec<String> {
     }
 }
 
+const MAX_RESOLVED_IPS_PER_DOMAIN: usize = 16;
+
 fn is_fake_ip(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
     o[0] == 198 && (o[1] == 18 || o[1] == 19)
+}
+
+fn is_routable_resolved_ip(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    !(ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_link_local()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || is_fake_ip(ip)
+        || o[0] == 0
+        || o[0] >= 240)
 }
 
 fn has_domain_entries(entries: &[String]) -> bool {
@@ -382,23 +416,29 @@ fn resolve_custom_entries_to_cidrs(
             for addr in addrs {
                 if let SocketAddr::V4(v4) = addr {
                     let ip = *v4.ip();
-                    if is_fake_ip(ip) {
+                    if !is_routable_resolved_ip(ip) {
                         continue;
                     }
                     let ip_s = ip.to_string();
                     if seen_ip.insert(ip_s.clone()) {
                         ips.push(ip_s);
+                        if ips.len() >= MAX_RESOLVED_IPS_PER_DOMAIN {
+                            break;
+                        }
                     }
                 }
             }
         }
         if ips.is_empty() && !fallback_dns.is_empty() {
             for ip_s in resolve_domain_via_dns(entry, fallback_dns) {
-                if ip_s.parse::<Ipv4Addr>().map(is_fake_ip).unwrap_or(false) {
+                if !ip_s.parse::<Ipv4Addr>().map(is_routable_resolved_ip).unwrap_or(false) {
                     continue;
                 }
                 if seen_ip.insert(ip_s.clone()) {
                     ips.push(ip_s);
+                    if ips.len() >= MAX_RESOLVED_IPS_PER_DOMAIN {
+                        break;
+                    }
                 }
             }
         }
@@ -416,7 +456,7 @@ fn resolve_custom_entries_to_cidrs(
 
 fn load_lines_file(path: &Path) -> Vec<String> {
     match read_to_string_nofollow(path) {
-        Ok(content) => parse_valid_cidrs(content.lines()),
+        Ok(content) => parse_public_chnroute_cidrs(content.lines()),
         Err(_) => Vec::new(),
     }
 }
@@ -466,34 +506,24 @@ fn sanitize_corp_iface_optional(raw: &str) -> Result<String, String> {
 
 fn sync_active_profile_files(paths: &AppPaths, store: &ProfileStore) {
     if let Some(active) = store.profiles.iter().find(|p| p.id == store.active_id) {
-        let _ = fs::write(&paths.custom_file, active.custom_routes.join("\n"));
-        let _ = fs::write(&paths.corp_file, active.corp_routes.join("\n"));
+        let _ = fsutil::write_atomic(
+            &paths.custom_file,
+            active.custom_routes.join("\n").as_bytes(),
+            0o644,
+        );
+        let _ = fsutil::write_atomic(
+            &paths.corp_file,
+            active.corp_routes.join("\n").as_bytes(),
+            0o644,
+        );
     }
 }
 
 fn save_profile_store(paths: &AppPaths, store: &ProfileStore) -> Result<(), String> {
     let json = serde_json::to_string_pretty(store)
         .map_err(|e| format!("序列化配置失败：{}", e))?;
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp_path = paths
-        .data_dir
-        .join(format!(".profiles.{}.{}.tmp", std::process::id(), ts));
-    let mut file = fsutil::create_new_file(&tmp_path, 0o644)
-        .map_err(|e| format!("创建临时配置文件失败：{}", e))?;
-    if let Err(e) = file.write_all(json.as_bytes()) {
-        drop(file);
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!("写入配置文件失败：{}", e));
-    }
-    let _ = file.sync_all();
-    drop(file);
-    if let Err(e) = fs::rename(&tmp_path, &paths.profiles_file) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!("保存配置文件失败：{}", e));
-    }
+    fsutil::write_atomic(&paths.profiles_file, json.as_bytes(), 0o644)
+        .map_err(|e| format!("保存配置文件失败：{}", e))?;
     sync_active_profile_files(paths, store);
     Ok(())
 }
@@ -787,7 +817,7 @@ fn clean_target(raw: &str) -> Option<String> {
 }
 
 pub fn load_test_targets(paths: &AppPaths) -> Vec<String> {
-    if let Ok(content) = fs::read_to_string(&paths.targets_file) {
+    if let Ok(content) = read_to_string_nofollow(&paths.targets_file) {
         let mut seen = HashSet::new();
         let mut list = Vec::new();
         for line in content.lines() {
@@ -812,7 +842,7 @@ pub fn save_test_targets(paths: &AppPaths, targets: &[String]) -> Vec<String> {
             }
         }
     }
-    let _ = fs::write(&paths.targets_file, valid.join("\n"));
+    let _ = fsutil::write_atomic(&paths.targets_file, valid.join("\n").as_bytes(), 0o644);
     valid
 }
 
@@ -862,12 +892,6 @@ fn save_state(paths: &AppPaths, state: Option<&SavedState>) {
             let _ = fs::remove_file(&paths.state_file);
         }
         Some(st) => {
-            let Ok(dir_meta) = fs::symlink_metadata(&paths.data_dir) else {
-                return;
-            };
-            if !dir_meta.is_dir() {
-                return;
-            }
             let mut buf = String::new();
             buf.push_str(&st.gateway);
             buf.push('\n');
@@ -879,27 +903,7 @@ fn save_state(paths: &AppPaths, state: Option<&SavedState>) {
                 buf.push_str(r);
                 buf.push('\n');
             }
-            let ts = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            let tmp_path = paths
-                .data_dir
-                .join(format!(".state.{}.{}.tmp", std::process::id(), ts));
-            let Ok(mut file) = fsutil::create_new_file(&tmp_path, 0o644) else {
-                return;
-            };
-            if file.write_all(buf.as_bytes()).is_err() {
-                drop(file);
-                let _ = fs::remove_file(&tmp_path);
-                return;
-            }
-            let _ = file.sync_all();
-            fsutil::chown_like(&file, &dir_meta);
-            drop(file);
-            if fs::rename(&tmp_path, &paths.state_file).is_err() {
-                let _ = fs::remove_file(&tmp_path);
-            }
+            let _ = fsutil::write_atomic(&paths.state_file, buf.as_bytes(), 0o644);
         }
     }
 }
@@ -1347,8 +1351,12 @@ pub fn update_chnroute_list(paths: &AppPaths) -> Result<(String, usize), String>
                     last_err = format!("{} 返回条数异常（仅 {} 条）", name, valid.len());
                     continue;
                 }
-                fs::write(&paths.chnroute_file, valid.join("\n") + "\n")
-                    .map_err(|e| format!("保存规则文件失败：{}", e))?;
+                fsutil::write_atomic(
+                    &paths.chnroute_file,
+                    (valid.join("\n") + "\n").as_bytes(),
+                    0o644,
+                )
+                .map_err(|e| format!("保存规则文件失败：{}", e))?;
                 return Ok((
                     format!("已从 {} 更新成功，共 {} 条国内 IP 网段", name, valid.len()),
                     valid.len(),
@@ -1405,21 +1413,12 @@ fn measure_latency(ip: &str, prefer_tcp: bool) -> Option<(f64, &'static str)> {
 }
 
 pub fn test_route_json(raw_target: &str) -> String {
-    let mut target = raw_target.trim().to_string();
-    if target.is_empty() {
+    if raw_target.trim().is_empty() {
         return "{\"ok\":false,\"error\":\"请输入域名或 IP\"}".to_string();
     }
-    if let Some(rest) = target.strip_prefix("https://") {
-        target = rest.to_string();
-    } else if let Some(rest) = target.strip_prefix("http://") {
-        target = rest.to_string();
-    }
-    if let Some((host, _)) = target.split_once('/') {
-        target = host.to_string();
-    }
-    if let Some((host, _)) = target.split_once(':') {
-        target = host.to_string();
-    }
+    let Some(target) = clean_target(raw_target) else {
+        return "{\"ok\":false,\"error\":\"请输入有效的域名或 IPv4 地址\"}".to_string();
+    };
 
     let resolved_ip = if let Ok(ip) = target.parse::<Ipv4Addr>() {
         ip.to_string()

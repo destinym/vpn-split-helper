@@ -455,8 +455,8 @@ fn write_resolver_file(domain: &str, nameservers: &[Ipv4Addr]) -> Result<(), i32
         body.push('\n');
     }
     let file_path = dir.join(domain);
-    fs::write(&file_path, body).map_err(|e| e.raw_os_error().unwrap_or(EACCES))?;
-    let _ = fs::set_permissions(&file_path, fs::Permissions::from_mode(0o644));
+    crate::fsutil::write_atomic(&file_path, body.as_bytes(), 0o644)
+        .map_err(|e| e.raw_os_error().unwrap_or(EACCES))?;
     Ok(())
 }
 

@@ -88,9 +88,23 @@ pub(crate) fn is_valid_resolver_domain(domain: &str) -> bool {
     })
 }
 
+const MAX_RESOLVED_IPS_PER_DOMAIN: usize = 16;
+
 fn is_fake_ip(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
     o[0] == 198 && (o[1] == 18 || o[1] == 19)
+}
+
+fn is_routable_resolved_ip(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    !(ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_link_local()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || is_fake_ip(ip)
+        || o[0] == 0
+        || o[0] >= 240)
 }
 
 fn resolve_domain_ipv4_with_dns(domain: &str, nameservers: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
@@ -99,8 +113,11 @@ fn resolve_domain_ipv4_with_dns(domain: &str, nameservers: &[Ipv4Addr]) -> Vec<I
 
     for ns in nameservers {
         for ip in dns::query_a(domain, *ns, Duration::from_secs(2)) {
-            if !is_fake_ip(ip) && seen.insert(ip) {
+            if is_routable_resolved_ip(ip) && seen.insert(ip) {
                 ips.push(ip);
+                if ips.len() >= MAX_RESOLVED_IPS_PER_DOMAIN {
+                    return ips;
+                }
             }
         }
         if !ips.is_empty() {
@@ -112,8 +129,11 @@ fn resolve_domain_ipv4_with_dns(domain: &str, nameservers: &[Ipv4Addr]) -> Vec<I
         for addr in addrs {
             if let SocketAddr::V4(v4) = addr {
                 let ip = *v4.ip();
-                if !is_fake_ip(ip) && seen.insert(ip) {
+                if is_routable_resolved_ip(ip) && seen.insert(ip) {
                     ips.push(ip);
+                    if ips.len() >= MAX_RESOLVED_IPS_PER_DOMAIN {
+                        break;
+                    }
                 }
             }
         }
@@ -207,17 +227,19 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex
 }
 
-pub fn apply_route_batch_file(path: &Path, expected_sha256: Option<&str>) -> Result<String, String> {
+pub fn apply_route_batch_file(path: &Path, expected_sha256: &str) -> Result<String, String> {
+    let expected = expected_sha256.trim();
+    if expected.len() != 64 || !expected.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("路由批次文件 SHA-256 参数格式无效，已拒绝执行".to_string());
+    }
     let mut file = fsutil::open_read_nofollow(path)
         .map_err(|e| format!("读取路由批次文件失败：{}", e))?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)
         .map_err(|e| format!("读取路由批次文件失败：{}", e))?;
-    if let Some(expected) = expected_sha256 {
-        let actual = sha256_hex(&bytes);
-        if !actual.eq_ignore_ascii_case(expected.trim()) {
-            return Err("路由批次文件完整性校验失败（可能已被篡改），已拒绝执行".to_string());
-        }
+    let actual = sha256_hex(&bytes);
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err("路由批次文件完整性校验失败（可能已被篡改），已拒绝执行".to_string());
     }
     let content =
         String::from_utf8(bytes).map_err(|e| format!("路由批次文件编码无效：{}", e))?;
@@ -527,5 +549,23 @@ mod tests {
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn test_is_routable_resolved_ip() {
+        assert!(is_routable_resolved_ip(Ipv4Addr::new(114, 114, 114, 114)));
+        assert!(is_routable_resolved_ip(Ipv4Addr::new(10, 0, 0, 5)));
+        assert!(!is_routable_resolved_ip(Ipv4Addr::new(127, 0, 0, 1)));
+        assert!(!is_routable_resolved_ip(Ipv4Addr::new(0, 0, 0, 0)));
+        assert!(!is_routable_resolved_ip(Ipv4Addr::new(169, 254, 1, 1)));
+        assert!(!is_routable_resolved_ip(Ipv4Addr::new(224, 0, 0, 1)));
+        assert!(!is_routable_resolved_ip(Ipv4Addr::new(255, 255, 255, 255)));
+        assert!(!is_routable_resolved_ip(Ipv4Addr::new(198, 18, 0, 1)));
+    }
+
+    #[test]
+    fn test_apply_route_batch_file_rejects_bad_sha() {
+        let err = apply_route_batch_file(Path::new("/nonexistent"), "not-a-sha").unwrap_err();
+        assert!(err.contains("SHA-256"));
     }
 }

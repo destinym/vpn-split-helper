@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{Emitter, Manager, State, Wry};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, RunEvent, State, WindowEvent, Wry};
 use tauri_plugin_updater::UpdaterExt;
 
 const RELEASES_URL: &str = "https://github.com/destinym/vpn-split-helper/releases/latest";
@@ -320,12 +321,8 @@ async fn check_update(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
 }
 
 #[tauri::command]
-fn open_external_url(url: String) -> Result<(), String> {
-    const ALLOWED_PREFIX: &str = "https://github.com/destinym/vpn-split-helper/";
-    if url != RELEASES_URL && !url.starts_with(ALLOWED_PREFIX) {
-        return Err("仅允许打开项目官方 GitHub 页面".to_string());
-    }
-    platform::open_url(&url)
+fn open_releases_page() -> Result<(), String> {
+    platform::open_url(RELEASES_URL)
 }
 
 #[tauri::command]
@@ -376,11 +373,26 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 fn write_cli_result(out_file: Option<&str>, result: Result<String, String>) -> ! {
+    use std::io::Write;
+    let write_safe = |p: &str, text: &str| {
+        if let Ok(mut f) = fsutil::create_new_file(Path::new(p), 0o600) {
+            let _ = f.write_all(text.as_bytes());
+            let _ = f.sync_all();
+        }
+    };
     match result {
         Ok(summary) => {
             if let Some(p) = out_file {
-                let _ = std::fs::write(p, &summary);
+                write_safe(p, &summary);
             } else {
                 println!("{}", summary);
             }
@@ -388,7 +400,7 @@ fn write_cli_result(out_file: Option<&str>, result: Result<String, String>) -> !
         }
         Err(err) => {
             if let Some(p) = out_file {
-                let _ = std::fs::write(p, &err);
+                write_safe(p, &err);
             } else {
                 eprintln!("{}", err);
             }
@@ -414,10 +426,12 @@ fn main() {
                     out_file = args.next();
                 }
             }
-            let res = route_ctl::apply_route_batch_file(
-                Path::new(&batch_file),
-                expected_sha256.as_deref(),
-            );
+            let res = match expected_sha256.as_deref() {
+                Some(sha) if !sha.trim().is_empty() => {
+                    route_ctl::apply_route_batch_file(Path::new(&batch_file), sha)
+                }
+                _ => Err("缺少 --sha256 完整性校验参数，已拒绝执行".to_string()),
+            };
             write_cli_result(out_file.as_deref(), res);
         } else if arg == "--daemon" {
             let mut data_dir: Option<PathBuf> = None;
@@ -429,33 +443,30 @@ fn main() {
                 }
             }
             let paths = match data_dir {
-                Some(dir) => AppPaths::from_data_dir(dir),
-                None => AppPaths::init(),
+                Some(dir) => AppPaths::from_data_dir_for_daemon(dir),
+                None => AppPaths::from_data_dir_for_daemon(platform::default_data_dir()),
             };
             run_autoswitch_daemon(&paths);
         } else {
             #[cfg(windows)]
             if arg == "--install-daemon" {
                 let mut data_dir: Option<PathBuf> = None;
-                let mut src_exe: Option<PathBuf> = None;
                 let mut expected_sha256: Option<String> = None;
                 let mut out_file: Option<String> = None;
                 while let Some(flag) = args.next() {
                     if flag == "--data-dir" {
                         data_dir = args.next().map(PathBuf::from);
-                    } else if flag == "--src-exe" {
-                        src_exe = args.next().map(PathBuf::from);
                     } else if flag == "--sha256" {
                         expected_sha256 = args.next();
                     } else if flag == "--out" {
                         out_file = args.next();
                     }
                 }
-                let res = match (data_dir, src_exe) {
-                    (Some(d), Some(e)) => {
-                        platform::handle_install_daemon_elevated(&d, &e, expected_sha256.as_deref())
+                let res = match (data_dir, expected_sha256.as_deref()) {
+                    (Some(d), Some(sha)) if !sha.trim().is_empty() => {
+                        platform::handle_install_daemon_elevated(&d, sha)
                     }
-                    _ => Err("缺少 --data-dir 或 --src-exe 参数".to_string()),
+                    _ => Err("缺少 --data-dir 或 --sha256 参数".to_string()),
                 };
                 write_cli_result(out_file.as_deref(), res);
             } else if arg == "--uninstall-daemon" {
@@ -555,7 +566,51 @@ fn main() {
 
             let menu = Menu::with_items(app, &[&app_submenu, &edit_submenu, &window_submenu, &help_submenu])?;
             app.set_menu(menu)?;
+
+            let tray_show = MenuItem::with_id(app, "tray-show", "显示主窗口 / Show Window", true, None::<&str>)?;
+            let tray_quit = MenuItem::with_id(app, "tray-quit", "退出 / Quit", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(
+                app,
+                &[
+                    &tray_show,
+                    &PredefinedMenuItem::separator(app)?,
+                    &tray_quit,
+                ],
+            )?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+                .tooltip("VPN 分流助手")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(cfg!(target_os = "macos"))
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "tray-show" => show_main_window(app),
+                    "tray-quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        if !cfg!(target_os = "macos") {
+                            show_main_window(tray.app_handle());
+                        }
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _tray = tray_builder.build(app)?;
+
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "check-update" | "check-update-help" => {
@@ -571,9 +626,17 @@ fn main() {
             get_app_version,
             check_update,
             install_update,
-            open_external_url,
+            open_releases_page,
             set_update_menu_badge
         ])
-        .run(tauri::generate_context!())
-        .expect("启动 VPN 分流助手失败");
+        .build(tauri::generate_context!())
+        .expect("启动 VPN 分流助手失败")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = event {
+                show_main_window(app_handle);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
 }

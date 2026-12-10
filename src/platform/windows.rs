@@ -1,7 +1,9 @@
 //! Windows 平台实现：IP Helper API + UAC (`ShellExecuteExW`) + 计划任务守护进程 + Win32 ICMP。
 
 use super::{format_unix_secs_utc, PhysInterface, RouteLookup, VpnStatus};
-use crate::fsutil::{unique_temp_path, write_new_secure_temp_file};
+use crate::fsutil::{
+    read_to_string_nofollow, unique_temp_path, write_atomic, write_new_secure_temp_file,
+};
 use crate::network::AppPaths;
 use crate::route_ctl;
 use std::collections::{HashMap, HashSet};
@@ -37,6 +39,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DAEMON_TASK_NAME: &str = r"\VPNSplitHelperAutoswitch";
 const NRPT_COMMENT: &str = "vpn-split-helper";
+
+pub(crate) fn system32_exe(rel: &str) -> PathBuf {
+    let root = env::var("SystemRoot")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| r"C:\Windows".to_string());
+    PathBuf::from(root).join("System32").join(rel)
+}
 
 fn to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -467,7 +477,7 @@ pub fn has_managed_resolvers() -> bool {
         "@(Get-DnsClientNrptRule | Where-Object {{ $_.Comment -eq '{}' }}).Count",
         NRPT_COMMENT
     );
-    Command::new("powershell.exe")
+    Command::new(system32_exe(r"WindowsPowerShell\v1.0\powershell.exe"))
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -564,7 +574,7 @@ fn run_elevated_self(args: &[String]) -> Result<String, String> {
         }
     }
 
-    let output = fs::read_to_string(&out_path).unwrap_or_default();
+    let output = read_to_string_nofollow(&out_path).unwrap_or_default();
     let _ = fs::remove_file(&out_path);
     let trimmed = output.trim().to_string();
 
@@ -592,10 +602,56 @@ pub fn run_admin_route_batch(batch_body: &str) -> Result<String, String> {
 }
 
 fn daemon_helper_path() -> PathBuf {
-    let base = env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".to_string());
+    let base = env::var("ProgramFiles")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| r"C:\Program Files".to_string());
+    PathBuf::from(base)
+        .join("VPNSplitHelperDaemon")
+        .join("VPNSplitHelper.exe")
+}
+
+fn legacy_programdata_helper_path() -> PathBuf {
+    let base = env::var("ProgramData")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| r"C:\ProgramData".to_string());
     PathBuf::from(base)
         .join("VPNSplitHelper")
         .join("VPNSplitHelper.exe")
+}
+
+fn lock_down_daemon_dir_acl(dir: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(dir)
+        .map_err(|e| format!("检查守护进程目录属性失败：{}", e))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("守护进程目录存在异常链接，已拒绝安装".to_string());
+    }
+    let dir_str = dir.to_string_lossy().to_string();
+    // 禁用继承，仅授予 SYSTEM 与 Administrators 完全控制权限、标准用户只读执行权限
+    let out = Command::new(system32_exe("icacls.exe"))
+        .args([
+            dir_str.as_str(),
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:(OI)(CI)F",
+            "/grant:r",
+            "*S-1-5-32-544:(OI)(CI)F",
+            "/grant:r",
+            "*S-1-5-32-545:(OI)(CI)RX",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("调用 icacls 加固目录权限失败：{}", e))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Err(format!(
+            "加固守护进程目录权限失败：{}",
+            if !stderr.is_empty() { stderr } else { stdout }
+        ));
+    }
+    Ok(())
 }
 
 fn xml_escape(s: &str) -> String {
@@ -607,7 +663,7 @@ fn xml_escape(s: &str) -> String {
 }
 
 pub fn daemon_status() -> (bool, bool) {
-    let Ok(out) = Command::new("schtasks.exe")
+    let Ok(out) = Command::new(system32_exe("schtasks.exe"))
         .args(["/Query", "/TN", DAEMON_TASK_NAME, "/FO", "LIST"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
@@ -642,8 +698,6 @@ pub fn install_daemon(paths: &AppPaths) -> Result<String, String> {
         "--install-daemon".to_string(),
         "--data-dir".to_string(),
         data_dir_str,
-        "--src-exe".to_string(),
-        exe_path.to_string_lossy().to_string(),
         "--sha256".to_string(),
         exe_sha256,
     ];
@@ -657,21 +711,26 @@ pub fn uninstall_daemon() -> Result<String, String> {
 }
 
 /// 在提权子进程中安装 SYSTEM 级计划任务（供 `main.rs --install-daemon` 调用）。
+/// 始终仅复制当前自身可执行文件，不接受外部指定 `--src-exe`。
 pub fn handle_install_daemon_elevated(
     data_dir: &Path,
-    src_exe: &Path,
-    expected_sha256: Option<&str>,
+    expected_sha256: &str,
 ) -> Result<String, String> {
-    let bytes = fs::read(src_exe).map_err(|e| format!("读取源可执行文件失败：{}", e))?;
-    if let Some(expected) = expected_sha256 {
-        let actual = route_ctl::sha256_hex(&bytes);
-        if !actual.eq_ignore_ascii_case(expected.trim()) {
-            return Err("可执行文件 SHA-256 校验失败，已拒绝安装守护进程".to_string());
-        }
+    let expected = expected_sha256.trim();
+    if expected.len() != 64 || !expected.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("可执行文件 SHA-256 参数格式无效，已拒绝安装守护进程".to_string());
+    }
+    let self_exe =
+        env::current_exe().map_err(|e| format!("无法获取当前可执行文件路径：{}", e))?;
+    let bytes = fs::read(&self_exe).map_err(|e| format!("读取当前可执行文件失败：{}", e))?;
+    let actual = route_ctl::sha256_hex(&bytes);
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err("可执行文件 SHA-256 校验失败，已拒绝安装守护进程".to_string());
     }
 
+    let schtasks = system32_exe("schtasks.exe");
     // 先停止已有任务，避免目标 exe 被占用无法覆盖
-    let _ = Command::new("schtasks.exe")
+    let _ = Command::new(&schtasks)
         .args(["/End", "/TN", DAEMON_TASK_NAME])
         .creation_flags(CREATE_NO_WINDOW)
         .output();
@@ -679,13 +738,16 @@ pub fn handle_install_daemon_elevated(
     let helper_dst = daemon_helper_path();
     if let Some(parent) = helper_dst.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建守护进程目录失败：{}", e))?;
+        lock_down_daemon_dir_acl(parent)?;
     }
-    let helper_tmp = helper_dst.with_extension("exe.tmp");
-    fs::write(&helper_tmp, &bytes).map_err(|e| format!("写入守护进程程序失败：{}", e))?;
-    if helper_dst.exists() {
-        let _ = fs::remove_file(&helper_dst);
+    write_atomic(&helper_dst, &bytes, 0o755)
+        .map_err(|e| format!("写入守护进程程序失败：{}", e))?;
+
+    // 清理旧版本遗留在 ProgramData 的守护进程副本
+    let legacy = legacy_programdata_helper_path();
+    if legacy != helper_dst && legacy.exists() {
+        let _ = fs::remove_file(&legacy);
     }
-    fs::rename(&helper_tmp, &helper_dst).map_err(|e| format!("替换守护进程程序失败：{}", e))?;
 
     let args_str = format!(
         "--daemon --data-dir {}",
@@ -739,7 +801,7 @@ pub fn handle_install_daemon_elevated(
     }
     let tmp_xml = write_new_secure_temp_file("chnroute_task", "xml", &xml_bytes)?;
 
-    let create_out = Command::new("schtasks.exe")
+    let create_out = Command::new(&schtasks)
         .args([
             "/Create",
             "/F",
@@ -762,7 +824,7 @@ pub fn handle_install_daemon_elevated(
         ));
     }
 
-    let _ = Command::new("schtasks.exe")
+    let _ = Command::new(&schtasks)
         .args(["/Run", "/TN", DAEMON_TASK_NAME])
         .creation_flags(CREATE_NO_WINDOW)
         .output();
@@ -772,17 +834,22 @@ pub fn handle_install_daemon_elevated(
 
 /// 在提权子进程中卸载计划任务（供 `main.rs --uninstall-daemon` 调用）。
 pub fn handle_uninstall_daemon_elevated() -> Result<String, String> {
-    let _ = Command::new("schtasks.exe")
+    let schtasks = system32_exe("schtasks.exe");
+    let _ = Command::new(&schtasks)
         .args(["/End", "/TN", DAEMON_TASK_NAME])
         .creation_flags(CREATE_NO_WINDOW)
         .output();
-    let _ = Command::new("schtasks.exe")
+    let _ = Command::new(&schtasks)
         .args(["/Delete", "/F", "/TN", DAEMON_TASK_NAME])
         .creation_flags(CREATE_NO_WINDOW)
         .output();
     let helper = daemon_helper_path();
     if helper.exists() {
         let _ = fs::remove_file(&helper);
+    }
+    let legacy = legacy_programdata_helper_path();
+    if legacy != helper && legacy.exists() {
+        let _ = fs::remove_file(&legacy);
     }
     Ok("ok".to_string())
 }
@@ -823,7 +890,7 @@ pub fn icmp_ping_ms(ip: &str) -> Option<f64> {
 }
 
 pub fn http_get_text(url: &str) -> Result<String, String> {
-    let out = Command::new("curl.exe")
+    let out = Command::new(system32_exe("curl.exe"))
         .args([
             "-fsSL",
             "--proto",

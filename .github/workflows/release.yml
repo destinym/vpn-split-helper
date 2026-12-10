@@ -31,18 +31,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.rust_target }}
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Run unit tests
         run: cargo test --locked
@@ -101,14 +101,15 @@ jobs:
             PYTHON="python"
           fi
           NOTES="$("$PYTHON" scripts/gen_changelog.py --release "$TAG")"
+          EOF_MARKER="CHANGELOG_EOF_$("$PYTHON" -c 'import secrets; print(secrets.token_hex(16))')"
           {
-            echo "body<<__CHANGELOG_EOF__"
+            echo "body<<${EOF_MARKER}"
             echo "$NOTES"
-            echo "__CHANGELOG_EOF__"
+            echo "${EOF_MARKER}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Build and release Tauri app
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -136,7 +137,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main with full history
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: main
           fetch-depth: 0

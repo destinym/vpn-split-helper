@@ -1,8 +1,9 @@
 //! 极简 UDP DNS A 记录查询客户端（替代 `dig`，macOS / Windows 通用，零外部依赖）。
 
+use crate::fsutil;
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 fn build_query(id: u16, domain: &str) -> Option<Vec<u8>> {
     let domain = domain.trim_end_matches('.');
@@ -35,11 +36,41 @@ fn skip_name(buf: &[u8], mut pos: usize) -> Option<usize> {
         if len == 0 {
             return Some(pos + 1);
         }
+        if len & 0xC0 != 0 {
+            return None;
+        }
         pos += 1 + len as usize;
     }
 }
 
-fn parse_response(id: u16, buf: &[u8]) -> Option<Vec<Ipv4Addr>> {
+fn read_question_name(buf: &[u8], mut pos: usize) -> Option<(String, usize)> {
+    let mut name = String::new();
+    let mut total_len = 0usize;
+    loop {
+        let len = *buf.get(pos)?;
+        if len == 0 {
+            return Some((name, pos + 1));
+        }
+        if len & 0xC0 != 0 || len > 63 {
+            return None;
+        }
+        pos += 1;
+        let label_bytes = buf.get(pos..pos + len as usize)?;
+        let label = std::str::from_utf8(label_bytes).ok()?;
+        if !name.is_empty() {
+            name.push('.');
+            total_len += 1;
+        }
+        total_len += label.len();
+        if total_len > 253 {
+            return None;
+        }
+        name.push_str(label);
+        pos += len as usize;
+    }
+}
+
+fn parse_response(id: u16, expected_domain: &str, buf: &[u8]) -> Option<Vec<Ipv4Addr>> {
     if buf.len() < 12 || u16::from_be_bytes([buf[0], buf[1]]) != id {
         return None;
     }
@@ -48,10 +79,17 @@ fn parse_response(id: u16, buf: &[u8]) -> Option<Vec<Ipv4Addr>> {
     }
     let qd = u16::from_be_bytes([buf[4], buf[5]]) as usize;
     let an = u16::from_be_bytes([buf[6], buf[7]]) as usize;
-    let mut pos = 12;
-    for _ in 0..qd {
-        pos = skip_name(buf, pos)? + 4;
+    if qd != 1 {
+        return None;
     }
+    let (qname, next_pos) = read_question_name(buf, 12)?;
+    let qmeta = buf.get(next_pos..next_pos + 4)?;
+    let qtype = u16::from_be_bytes([qmeta[0], qmeta[1]]);
+    let qclass = u16::from_be_bytes([qmeta[2], qmeta[3]]);
+    if qtype != 1 || qclass != 1 || !qname.eq_ignore_ascii_case(expected_domain.trim_end_matches('.')) {
+        return None;
+    }
+    let mut pos = next_pos + 4;
     let mut out = Vec::new();
     for _ in 0..an {
         pos = skip_name(buf, pos)?;
@@ -71,11 +109,7 @@ fn parse_response(id: u16, buf: &[u8]) -> Option<Vec<Ipv4Addr>> {
 
 /// 向指定 DNS 服务器查询 `domain` 的 A 记录，失败返回空列表。
 pub fn query_a(domain: &str, server: Ipv4Addr, timeout: Duration) -> Vec<Ipv4Addr> {
-    let id = (SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0)
-        ^ std::process::id()) as u16;
+    let id = fsutil::random_u64() as u16;
     let Some(pkt) = build_query(id, domain) else {
         return Vec::new();
     };
@@ -88,11 +122,11 @@ pub fn query_a(domain: &str, server: Ipv4Addr, timeout: Duration) -> Vec<Ipv4Add
         return Vec::new();
     }
     let mut buf = [0u8; 1500];
-    // 最多读取几次，丢弃来源不匹配或 ID 不匹配的报文
+    // 最多读取几次，丢弃来源不匹配、ID 不匹配或域名不匹配的报文
     for _ in 0..4 {
         match sock.recv_from(&mut buf) {
             Ok((n, from)) if from == target => {
-                if let Some(ips) = parse_response(id, &buf[..n]) {
+                if let Some(ips) = parse_response(id, domain, &buf[..n]) {
                     let mut seen = HashSet::new();
                     return ips.into_iter().filter(|ip| seen.insert(*ip)).collect();
                 }
@@ -131,12 +165,16 @@ mod tests {
         resp.extend_from_slice(&[0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4]);
         // answer 2: CNAME (ignored)
         resp.extend_from_slice(&[0xC0, 12, 0, 5, 0, 1, 0, 0, 0, 60, 0, 2, 0xC0, 12]);
-        assert_eq!(parse_response(0x1234, &resp), Some(vec![Ipv4Addr::new(1, 2, 3, 4)]));
-        assert_eq!(parse_response(0x9999, &resp), None);
+        assert_eq!(
+            parse_response(0x1234, "a.bc", &resp),
+            Some(vec![Ipv4Addr::new(1, 2, 3, 4)])
+        );
+        assert_eq!(parse_response(0x1234, "other.bc", &resp), None);
+        assert_eq!(parse_response(0x9999, "a.bc", &resp), None);
         // NXDOMAIN
         resp[3] = 0x83;
-        assert_eq!(parse_response(0x1234, &resp), None);
+        assert_eq!(parse_response(0x1234, "a.bc", &resp), None);
         // truncated
-        assert_eq!(parse_response(0x1234, &resp[..5]), None);
+        assert_eq!(parse_response(0x1234, "a.bc", &resp[..5]), None);
     }
 }

@@ -2,6 +2,7 @@
 //! `NotifyRouteChange2`) + PowerShell NRPT Split DNS。
 
 use super::{is_valid_resolver_domain, RouteBackend};
+use crate::platform::system32_exe;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::mem::zeroed;
@@ -182,7 +183,7 @@ pub(super) fn open_backend() -> Result<WinRouteBackend, String> {
 }
 
 fn run_powershell(script: &str) -> Result<String, i32> {
-    let out = Command::new("powershell.exe")
+    let out = Command::new(system32_exe(r"WindowsPowerShell\v1.0\powershell.exe"))
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -293,7 +294,7 @@ impl RouteBackend for WinRouteBackend {
     }
 
     fn flush_dns(&mut self) {
-        let _ = Command::new("ipconfig.exe")
+        let _ = Command::new(system32_exe("ipconfig.exe"))
             .arg("/flushdns")
             .creation_flags(CREATE_NO_WINDOW)
             .output();
