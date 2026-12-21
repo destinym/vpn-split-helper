@@ -9,6 +9,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -393,26 +394,15 @@ fn parse_resolved_batch_output(output: &str) -> Vec<(String, Vec<String>)> {
     out
 }
 
-fn resolve_custom_entries_to_cidrs(
-    entries: &[String],
-    fallback_dns: &[String],
-) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let mut cidrs = Vec::new();
-    let mut resolved_notes = Vec::new();
-    let mut failed_domains = Vec::new();
+const SYSTEM_RESOLVE_TIMEOUT: Duration = Duration::from_secs(2);
 
-    for entry in entries {
-        if entry.starts_with("*.") {
-            // 通配符域名走 macOS /etc/resolver Split DNS，不在这里做单 IP 解析
-            continue;
-        }
-        if let Some(cidr) = normalize_cidr(entry) {
-            cidrs.push(cidr);
-            continue;
-        }
+fn resolve_system_ipv4_with_timeout(domain: &str, timeout: Duration) -> Vec<String> {
+    let domain_owned = domain.to_string();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
         let mut ips = Vec::new();
         let mut seen_ip = HashSet::new();
-        if let Ok(addrs) = (entry.as_str(), 443).to_socket_addrs() {
+        if let Ok(addrs) = (domain_owned.as_str(), 443).to_socket_addrs() {
             for addr in addrs {
                 if let SocketAddr::V4(v4) = addr {
                     let ip = *v4.ip();
@@ -429,26 +419,99 @@ fn resolve_custom_entries_to_cidrs(
                 }
             }
         }
-        if ips.is_empty() && !fallback_dns.is_empty() {
-            for ip_s in resolve_domain_via_dns(entry, fallback_dns) {
-                if !ip_s.parse::<Ipv4Addr>().map(is_routable_resolved_ip).unwrap_or(false) {
-                    continue;
-                }
-                if seen_ip.insert(ip_s.clone()) {
-                    ips.push(ip_s);
-                    if ips.len() >= MAX_RESOLVED_IPS_PER_DOMAIN {
-                        break;
-                    }
+        let _ = tx.send(ips);
+    });
+    rx.recv_timeout(timeout).unwrap_or_default()
+}
+
+fn resolve_single_domain_entry(entry: &str, fallback_dns: &[String]) -> Vec<String> {
+    let mut ips = resolve_system_ipv4_with_timeout(entry, SYSTEM_RESOLVE_TIMEOUT);
+    if ips.is_empty() && !fallback_dns.is_empty() {
+        let mut seen_ip = HashSet::new();
+        for ip_s in resolve_domain_via_dns(entry, fallback_dns) {
+            if !ip_s
+                .parse::<Ipv4Addr>()
+                .map(is_routable_resolved_ip)
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            if seen_ip.insert(ip_s.clone()) {
+                ips.push(ip_s);
+                if ips.len() >= MAX_RESOLVED_IPS_PER_DOMAIN {
+                    break;
                 }
             }
         }
-        if !ips.is_empty() {
-            for ip_s in &ips {
-                cidrs.push(format!("{}/32", ip_s));
-            }
-            resolved_notes.push(format!("{} → {}", entry, ips.join(", ")));
+    }
+    ips
+}
+
+fn resolve_custom_entries_to_cidrs(
+    entries: &[String],
+    fallback_dns: &[String],
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    enum EntryKind<'a> {
+        Skip,
+        Cidr(String),
+        Domain(&'a str),
+    }
+
+    let mut parsed = Vec::with_capacity(entries.len());
+    let mut domain_positions = Vec::new();
+    for (idx, entry) in entries.iter().enumerate() {
+        if entry.starts_with("*.") {
+            // 通配符域名走 macOS /etc/resolver Split DNS，不在这里做单 IP 解析
+            parsed.push(EntryKind::Skip);
+        } else if let Some(cidr) = normalize_cidr(entry) {
+            parsed.push(EntryKind::Cidr(cidr));
         } else {
-            failed_domains.push(entry.clone());
+            domain_positions.push((idx, entry.as_str()));
+            parsed.push(EntryKind::Domain(entry.as_str()));
+        }
+    }
+
+    // 并发解析域名并限制单域名系统解析超时，避免切网后旧路由导致 osascript 弹窗长时间阻塞
+    let resolved_domains: Vec<Vec<String>> = if domain_positions.len() <= 1 {
+        domain_positions
+            .iter()
+            .map(|(_, entry)| resolve_single_domain_entry(entry, fallback_dns))
+            .collect()
+    } else {
+        thread::scope(|s| {
+            let handles: Vec<_> = domain_positions
+                .iter()
+                .map(|(_, entry)| {
+                    s.spawn(move || resolve_single_domain_entry(entry, fallback_dns))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_default())
+                .collect()
+        })
+    };
+
+    let mut cidrs = Vec::new();
+    let mut resolved_notes = Vec::new();
+    let mut failed_domains = Vec::new();
+    let mut domain_iter = resolved_domains.into_iter();
+
+    for kind in parsed {
+        match kind {
+            EntryKind::Skip => {}
+            EntryKind::Cidr(cidr) => cidrs.push(cidr),
+            EntryKind::Domain(entry) => {
+                let ips = domain_iter.next().unwrap_or_default();
+                if !ips.is_empty() {
+                    for ip_s in &ips {
+                        cidrs.push(format!("{}/32", ip_s));
+                    }
+                    resolved_notes.push(format!("{} → {}", entry, ips.join(", ")));
+                } else {
+                    failed_domains.push(entry.to_string());
+                }
+            }
         }
     }
     (cidrs, resolved_notes, failed_domains)

@@ -440,6 +440,7 @@ pub fn install_daemon(paths: &AppPaths) -> Result<String, String> {
 && /usr/sbin/chown root:wheel {helper_tmp} \
 && /bin/chmod 755 {helper_tmp} \
 && [ \"$(/usr/bin/shasum -a 256 {helper_tmp} | /usr/bin/awk '{{print $1}}')\" = {exe_sha} ] \
+&& (/usr/bin/codesign --verify --strict {helper_tmp} >/dev/null 2>&1 || (/usr/bin/codesign --force --sign - --identifier {label_q} {helper_tmp} && /usr/sbin/chown root:wheel {helper_tmp} && /bin/chmod 755 {helper_tmp})) \
 && /bin/mv -f {helper_tmp} {helper_dst} \
 && /bin/cp {src_plist} {plist_tmp} \
 && /usr/sbin/chown root:wheel {plist_tmp} \
@@ -459,6 +460,7 @@ pub fn install_daemon(paths: &AppPaths) -> Result<String, String> {
         plist_tmp = shell_single_quote(&plist_tmp),
         plist_dst = shell_single_quote(DAEMON_PLIST_PATH),
         plist_sha = shell_single_quote(&plist_sha256),
+        label_q = shell_single_quote(DAEMON_LABEL),
         label = DAEMON_LABEL,
     );
 
