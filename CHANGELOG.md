@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.16 (2026-12-21)
+
+### 🐛 Bug Fixes
+- **macos**: ad-hoc resign standalone daemon helper and add timeout to DNS resolution (`27edc62`)
+
 ## v0.0.15 (2026-12-11)
 
 ### ✨ Features
